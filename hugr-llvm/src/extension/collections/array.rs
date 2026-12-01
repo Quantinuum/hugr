@@ -955,15 +955,59 @@ mod test {
         type_row,
         types::Signature,
     };
+    use inkwell::targets::TargetData;
     use itertools::Itertools as _;
     use rstest::rstest;
 
     use crate::{
         check_emission,
-        emit::test::SimpleHugrConfig,
+        emit::{
+            EmitFuncContext,
+            test::{Emission, SimpleHugrConfig},
+        },
         test::{TestContext, exec_ctx, llvm_ctx},
         utils::{IntOpBuilder, LogicOpBuilder},
     };
+
+    use super::{ArrayCodegen, DefaultArrayCodegen, build_array_alloc};
+
+    #[rstest]
+    fn alloc_overaligned_elements(mut exec_ctx: TestContext) {
+        exec_ctx.add_extensions(|cge| cge.add_default_prelude_extensions());
+        let emit_context = exec_ctx.get_emit_module_context();
+        // This vector has a 32-byte ABI alignment and a 64-byte preferred alignment.
+        let target_data = TargetData::create("v512:256:512");
+        emit_context
+            .module()
+            .set_data_layout(&target_data.get_data_layout());
+        let i64_ty = exec_ctx.iw_context().i64_type();
+        let elem_ty = exec_ctx.iw_context().i32_type().vec_type(16);
+        let func = emit_context.module().add_function(
+            "check_array_alloc",
+            i64_ty.fn_type(&[], false),
+            None,
+        );
+        let mut ctx = EmitFuncContext::new(emit_context, func).unwrap();
+        let (ptr, _) =
+            build_array_alloc(&mut ctx, &DefaultArrayCodegen, elem_ty.into(), 2).unwrap();
+        let addr = ctx.builder().build_ptr_to_int(ptr, i64_ty, "").unwrap();
+        DefaultArrayCodegen.emit_free_array(&mut ctx, ptr).unwrap();
+        ctx.builder().build_return(Some(&addr)).unwrap();
+        let (emit_context, _) = ctx.finish().unwrap();
+        let (module, _) = emit_context.finish();
+        let emission = Emission::new(module);
+        emission.verify().unwrap();
+
+        let ir = emission.module().print_to_string();
+        assert!(
+            ir.to_str()
+                .unwrap()
+                .contains("call ptr @aligned_alloc(i64 32,")
+        );
+        let addr = emission.jit_exec::<u64>("check_array_alloc").unwrap();
+        assert_ne!(addr, 0);
+        assert_eq!(addr % 32, 0);
+    }
 
     #[rstest]
     fn emit_all_ops(mut llvm_ctx: TestContext) {
