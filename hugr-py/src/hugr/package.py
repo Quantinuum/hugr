@@ -147,7 +147,6 @@ class Package:
             loader = ModelImport(module, registry=registry)
             modules.append(loader.import_module())
             module_result = loader.resolver.result()
-            module_result._extend_with_transitive_ops(registry)
             result.extend(module_result)
 
         # Resolve dependencies inside bundled and used extension definitions.
