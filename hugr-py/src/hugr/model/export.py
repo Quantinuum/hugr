@@ -46,7 +46,7 @@ class ModelExport:
     def __init__(self, hugr: Hugr):
         self.hugr = hugr
         self.link_ports: _UnionFind[InPort | OutPort] = _UnionFind()
-        self.link_names: dict[InPort | OutPort, str] = {}
+        self.link_names: dict[int, str] = {}
         self.link_next = 0
 
         # A cache for repeated usage of constant nodes
@@ -676,36 +676,45 @@ T = TypeVar("T")
 
 
 class _UnionFind(Generic[T]):
-    def __init__(self) -> None:
-        self.parents: dict[T, T] = {}
-        self.sizes: dict[T, int] = {}
+    """A collection of sets that can be `union`ed together by any two items in their
+    sets. Items are mapped to integers indicating the set ID. Requesting a set ID for
+    an item not yet contained in any set creates a new singleton set."""
 
-    def __getitem__(self, item: T) -> T:
-        if item not in self.parents:
-            self.parents[item] = item
-            self.sizes[item] = 1
-            return item
+    def __init__(self) -> None:
+        self.indices: dict[T, int] = {}
+        self.parents: list[int] = []
+        self.sizes: list[int] = []
+
+    def __getitem__(self, item: T) -> int:
+        index = self.indices.get(item)
+        if index is None:
+            index = len(self.parents)
+            self.indices[item] = index
+            self.parents.append(index)
+            self.sizes.append(1)
+            return index
 
         # Path splitting
-        while self.parents[item] != item:
-            parent = self.parents[item]
-            self.parents[item] = self.parents[parent]
-            item = parent
+        parents = self.parents
+        while parents[index] != index:
+            parent = parents[index]
+            parents[index] = parents[parent]
+            index = parent
 
-        return item
+        return index
 
     def union(self, a: T, b: T):
-        a = self[a]
-        b = self[b]
+        root_a = self[a]
+        root_b = self[b]
 
-        if a == b:
+        if root_a == root_b:
             return
 
-        if self.sizes[a] < self.sizes[b]:
-            (a, b) = (b, a)
+        if self.sizes[root_a] < self.sizes[root_b]:
+            (root_a, root_b) = (root_b, root_a)
 
-        self.parents[b] = a
-        self.sizes[a] += self.sizes[b]
+        self.parents[root_b] = root_a
+        self.sizes[root_a] += self.sizes[root_b]
 
 
 def _has_order_links(hugr: Hugr, node: Node) -> bool:
