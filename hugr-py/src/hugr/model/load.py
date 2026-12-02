@@ -8,7 +8,7 @@ from typing import cast
 from semver import Version
 
 import hugr.model as model
-from hugr import val
+from hugr import ext, val
 from hugr.hugr import InPort, OutPort
 from hugr.hugr.base import Hugr
 from hugr.hugr.node_port import Node
@@ -26,6 +26,7 @@ from hugr.ops import (
     Custom,
     DataflowBlock,
     ExitBlock,
+    ExtOp,
     FuncDecl,
     FuncDefn,
     Input,
@@ -47,6 +48,7 @@ from hugr.tys import (
     BytesArg,
     BytesParam,
     ConstParam,
+    ExtType,
     FloatArg,
     FloatParam,
     FunctionType,
@@ -240,7 +242,7 @@ class SymbolVersions:
 
 
 class ModelImport:
-    """Helper to import a Hugr."""
+    """Import a Hugr, resolving references during construction if given a registry."""
 
     local_vars: dict[str, "LocalVarData"]
     current_symbol: str | None
@@ -254,7 +256,7 @@ class ModelImport:
     fn_calls: list[tuple[str, Node]]
     hugr: Hugr
 
-    def __init__(self, module: model.Module):
+    def __init__(self, module: model.Module, *, registry: ext.ExtensionRegistry | None):
         self.local_vars = {}
         self.current_symbol = None
         self.module = module
@@ -265,9 +267,100 @@ class ModelImport:
         self.static_edges = []
         self.fn_nodes = {}
         self.fn_calls = []
+        self.registry = registry
+        self.resolver = ext.UsedExtensionResolver()
+        # Lookups stay valid until the module's transitive dependencies are resolved.
+        self._extensions: dict[tuple[str, Version | None], ext.Extension | None] = {}
+        self._registered_extensions: set[int] = set()
+        self._prelude_registered = False
 
         for node in module.root.children:
             self.record_root_symbol(node)
+
+    def import_module(self) -> Hugr:
+        """Construct the graph, resolving extensions if a registry was supplied."""
+        for i, node in enumerate(self.module.root.children):
+            self.import_node_in_module(node, i)
+        self.link_ports()
+        self.link_static_ports()
+        self.add_module_metadata()
+        return self.hugr
+
+    def _find_extension(
+        self, name: str, version: Version | None
+    ) -> ext.Extension | None:
+        if self.registry is None:
+            return None
+        key = (name, version)
+        if key not in self._extensions:
+            try:
+                extension = self.registry.get_extension(name, version)
+            except ext.ExtensionRegistry.ExtensionNotFound:
+                extension = None
+            self._extensions[key] = extension
+        return self._extensions[key]
+
+    def _register_extension(self, extension: ext.Extension) -> None:
+        identity = id(extension)
+        if identity not in self._registered_extensions:
+            self.resolver.register(extension)
+            self._registered_extensions.add(identity)
+
+    def _register_prelude(self) -> None:
+        if self.registry is not None and not self._prelude_registered:
+            from hugr.std.prelude import PRELUDE_EXTENSION
+
+            self._register_extension(PRELUDE_EXTENSION)
+            self._prelude_registered = True
+
+    def _import_extension_type(
+        self,
+        extension: str,
+        type_id: str,
+        version: Version | None,
+        args: list[TypeArg],
+        bound: TypeBound = TypeBound.Copyable,
+    ) -> Type:
+        definition = self._find_extension(extension, version)
+        if definition is not None:
+            try:
+                type_def = definition.get_type(type_id)
+            except ext.Extension.TypeNotFound:
+                pass
+            else:
+                self._register_extension(definition)
+                return ExtType(type_def, args)
+
+        typ = Opaque(type_id, bound, args, extension, version)
+        if self.registry is not None:
+            self.resolver.ensure_unresolved(extension)
+            self.resolver.ensure_unresolved_type(extension, type_id, typ)
+        return typ
+
+    def _import_extension_op(
+        self,
+        extension: str,
+        op_name: str,
+        version: Version | None,
+        args: list[TypeArg],
+        signature: FunctionType,
+    ) -> Op:
+        definition = self._find_extension(extension, version)
+        if definition is not None:
+            try:
+                op_def = definition.get_op(op_name)
+            except ext.Extension.OperationNotFound:
+                pass
+            else:
+                assert definition is not None
+                self._register_extension(definition)
+                return ExtOp(op_def, signature, args)
+
+        custom = Custom(op_name, signature, extension, args, version)
+        if self.registry is not None:
+            self.resolver.ensure_unresolved(extension)
+            self.resolver.ensure_unresolved_op(extension, op_name, custom)
+        return custom
 
     def record_root_symbol(self, node: model.Node) -> None:
         """Record the symbol introduced by a root module node, if any."""
@@ -591,6 +684,10 @@ class ModelImport:
                         case _:
                             # Import as a Const and a LoadConst node.
                             v = self.import_value(value)
+                            if self.registry is not None:
+                                v._resolve_used_extensions_inplace(
+                                    self.resolver, self.registry
+                                )
                             const_node = self.hugr.add_node(Const(v), parent, 1)
                             loadconst_node = self.add_node(
                                 node, LoadConst(datatype), parent, 1
@@ -617,6 +714,7 @@ class ModelImport:
                     return self.add_node(node, Tag(tagval, output_sum), parent, 1)
                 case "prelude.MakeTuple":
                     [arglist] = args
+                    self._register_prelude()
                     return self.add_node(
                         node,
                         MakeTuple(self.import_type_row(arglist)),
@@ -625,6 +723,7 @@ class ModelImport:
                     )
                 case "prelude.UnpackTuple":
                     [arglist] = args
+                    self._register_prelude()
                     typerow = self.import_type_row(arglist)
                     return self.add_node(
                         node,
@@ -632,27 +731,22 @@ class ModelImport:
                         parent,
                         len(typerow),
                     )
-                # Others are imported as Custom nodes.
+                # Treat as extension ops, unresolvable ops are imported as Custom
                 case _:
                     extension, op_name, extension_version = (
                         _split_versioned_extension_name(symbol)
                     )
                     symbol_name = _join_extension_symbol_name(extension, op_name)
-                    extension_version = self.symbol_version(
-                        symbol_name, extension_version
+                    type_args = [self.import_type_arg(arg) for arg in args]
+                    operation = self._import_extension_op(
+                        extension,
+                        op_name,
+                        self.symbol_version(symbol_name, extension_version),
+                        type_args,
+                        signature,
                     )
-                    return self.add_node(
-                        node,
-                        Custom(
-                            op_name=op_name,
-                            extension=extension,
-                            extension_version=extension_version,
-                            signature=signature,
-                            args=[self.import_type_arg(arg) for arg in args],
-                        ),
-                        parent,
-                        len(signature.output),
-                    )
+
+                    return self.add_node(node, operation, parent, len(signature.output))
 
         def import_cfg() -> Node:
             match node.regions:
@@ -978,6 +1072,7 @@ class ModelImport:
                     ]
                 )
             case model.Apply("prelude.qubit", []):
+                self._register_prelude()
                 return _QubitDef()
             case model.Apply(symbol, args):
                 extension, type_id, extension_version = _split_versioned_extension_name(
@@ -985,13 +1080,11 @@ class ModelImport:
                 )
                 symbol_name = _join_extension_symbol_name(extension, type_id)
                 extension_version = self.symbol_version(symbol_name, extension_version)
-                return Opaque(
-                    id=type_id,
-                    extension=extension,
-                    extension_version=extension_version,
-                    # TODO How to determine the type bound (Copyable or Linear)?
-                    bound=TypeBound.Copyable,
-                    args=[self.import_type_arg(arg) for arg in args],
+                return self._import_extension_type(
+                    extension,
+                    type_id,
+                    extension_version,
+                    [self.import_type_arg(arg) for arg in args],
                 )
             case model.Var(name):
                 var_data = self.lookup_var(name)
@@ -1095,15 +1188,15 @@ class ModelImport:
                                         # TODO Determine type bound in other cases
                                         return val.Extension(
                                             name=name,
-                                            typ=Opaque(
-                                                id=type_id,
-                                                bound=bound,
-                                                args=[
+                                            typ=self._import_extension_type(
+                                                extension,
+                                                type_id,
+                                                extension_version,
+                                                [
                                                     self.import_type_arg(arg)
                                                     for arg in args
                                                 ],
-                                                extension=extension,
-                                                extension_version=extension_version,
+                                                bound,
                                             ),
                                             val=value,
                                         )
