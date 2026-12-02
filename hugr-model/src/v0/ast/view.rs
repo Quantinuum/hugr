@@ -42,8 +42,12 @@ impl<'a> ViewContext<'a> {
 
     /// Convert a term, reusing an earlier expansion of the same ID.
     ///
-    /// Invalid IDs and cyclic term references return `None`.
+    /// The invalid sentinel ID becomes a wildcard, matching [`table::Module::get_term`].
+    /// Other out-of-bounds IDs and cyclic term references return `None`.
     pub fn term(&mut self, id: TermId) -> Option<Term> {
+        if !id.is_valid() {
+            return self.term_data(id);
+        }
         if let Some(term) = self.terms.get(id.index())?.as_ref() {
             return Some(term.clone());
         }
@@ -308,7 +312,21 @@ mod tests {
     }
 
     #[test]
-    fn rejects_cyclic_and_invalid_terms() {
+    fn preserves_wildcard_sentinel() {
+        let mut module = table::Module::default();
+        let sentinel = TermId::default();
+        assert_eq!(module.view(sentinel), Some(Term::Wildcard));
+
+        let parts = [table::SeqPart::Item(sentinel)];
+        let list = module.insert_term(table::Term::List(&parts));
+        assert_eq!(
+            ViewContext::new(&module).term(list),
+            Some(Term::List(Arc::from([SeqPart::Item(Term::Wildcard)])))
+        );
+    }
+
+    #[test]
+    fn rejects_cyclic_and_out_of_bounds_terms() {
         let mut module = table::Module::default();
         let parts = [table::SeqPart::Item(TermId(0))];
         let cycle = module.insert_term(table::Term::List(&parts));
@@ -317,7 +335,7 @@ mod tests {
 
         assert!(context.term(cycle).is_none());
         assert!(context.term(cycle).is_none());
-        assert!(context.term(TermId(u32::MAX)).is_none());
+        assert!(context.term(TermId(2)).is_none());
         assert_eq!(context.term(valid), Some(Term::Wildcard));
     }
 }
