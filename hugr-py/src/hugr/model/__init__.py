@@ -1,4 +1,9 @@
-"""HUGR model data structures."""
+"""HUGR model data structures.
+
+Decoded models may share repeated terms, including their mutable child sequences.
+Mutations to a shared term are visible through all its references in that model.
+Separate decoding calls do not share cached objects.
+"""
 
 import warnings
 from collections.abc import Generator, Sequence

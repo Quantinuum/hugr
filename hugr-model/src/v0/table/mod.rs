@@ -153,8 +153,7 @@ impl<'a> Module<'a> {
     /// [ast]: crate::v0::ast
     #[must_use]
     pub fn as_ast(&self) -> Option<ast::Module> {
-        let root = self.view(self.root)?;
-        Some(ast::Module { root })
+        ast::ViewContext::new(self).module()
     }
 }
 
