@@ -678,7 +678,8 @@ T = TypeVar("T")
 class _UnionFind(Generic[T]):
     """A collection of sets that can be `union`ed together by any two items in their
     sets. Items are mapped to integers indicating the set ID. Requesting a set ID for
-    an item not yet contained in any set creates a new singleton set."""
+    an item not yet contained in any set creates a new singleton set.
+    """
 
     def __init__(self) -> None:
         self.indices: dict[T, int] = {}
