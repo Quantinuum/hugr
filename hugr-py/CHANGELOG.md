@@ -2,27 +2,23 @@
 
 ## [0.18.9](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.8...hugr-py-v0.18.9) (2026-12-03)
 
-
 ### Features
 
-* **model:** Parse const floats ([#3263](https://github.com/Quantinuum/hugr/issues/3263)) ([e8544e9](https://github.com/Quantinuum/hugr/commit/e8544e97614f4a67d46e850077143533709daf28))
-* Reject early bad calls to `OpDef.instantiate` ([#3200](https://github.com/Quantinuum/hugr/issues/3200)⁠) ([ccdfc53](https://github.com/Quantinuum/hugr/commit/ccdfc530183abfe23211c5f6bbca9889d693d4c4))
-
+* Import floating-point literals as `FloatVal`. ([#3263](https://github.com/Quantinuum/hugr/issues/3263))
 
 ### Bug Fixes
 
-* Fix mismatched ListValue serialization format ([#3250](https://github.com/Quantinuum/hugr/issues/3250)) ([61ed253](https://github.com/Quantinuum/hugr/commit/61ed25310bb3cb7e0e36708ac41b6500960c5f5b))
-* Preserve metadata in TrackedDfg.add ([#3353](https://github.com/Quantinuum/hugr/issues/3353)) ([da94e0e](https://github.com/Quantinuum/hugr/commit/da94e0eee0aab07e34313b2722ff3234d325ef51))
-* **python:** preserve CFG block shared outputs on model import ([#3300](https://github.com/Quantinuum/hugr/issues/3300)) ([924113b](https://github.com/Quantinuum/hugr/commit/924113b5df3279f65a6064ad94788e541618cc3d))
-* Respect qualified name render configuration in qubit type  ([#3356](https://github.com/Quantinuum/hugr/issues/3356)) ([bb6f98c](https://github.com/Quantinuum/hugr/commit/bb6f98ce36bda55b56c70e7cf5731fa211767001))
-
+* Check type argument counts in `OpDef.instantiate` and require a concrete signature when type arguments are supplied. ([#3200](https://github.com/Quantinuum/hugr/issues/3200))
+* Match Rust's serialization format for `ListVal`. ([#3250](https://github.com/Quantinuum/hugr/issues/3250))
+* Preserve operation metadata in `TrackedDfg.add`. ([#3353](https://github.com/Quantinuum/hugr/issues/3353))
+* Preserve shared CFG block outputs on model import. ([#3300](https://github.com/Quantinuum/hugr/issues/3300))
+* Render `Qubit` with its qualified name and version when requested. ([#3356](https://github.com/Quantinuum/hugr/issues/3356))
 
 ### Performance Improvements
 
 * Cache const node terms in hugr-py model export ([#3346](https://github.com/Quantinuum/hugr/issues/3346)) ([1e48e05](https://github.com/Quantinuum/hugr/commit/1e48e05b28e2b70cd5039fdedc3f624bd4e9be23))
-* Resolve extension types and ops during model import ([#3387](https://github.com/Quantinuum/hugr/issues/3387)) ([57f95e5](https://github.com/Quantinuum/hugr/commit/57f95e5806e4e9d59737bcbb6035833df1123686))
+* Resolve extensions during model import. At the same version, standard and caller-provided definitions take precedence over bundled ones. ([#3387](https://github.com/Quantinuum/hugr/issues/3387))
 * Use dense ids for parent traversal in union find ([#3386](https://github.com/Quantinuum/hugr/issues/3386)) ([9d5392e](https://github.com/Quantinuum/hugr/commit/9d5392e130036242ad1434ccfa1e0ca18401d592))
-
 
 ### Documentation
 
