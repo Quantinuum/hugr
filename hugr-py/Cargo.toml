@@ -14,7 +14,6 @@ name = "hugr_py"
 crate-type = ["cdylib", "rlib"]
 path = "rust/lib.rs"
 # This library requires a Python runtime to be tested.
-#
 # It is tested by the py tests in the `tests` directory.
 doc = false
 test = false
