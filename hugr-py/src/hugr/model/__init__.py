@@ -1,8 +1,8 @@
 """HUGR model data structures.
 
-Decoded models may share repeated terms, including their mutable child sequences.
-Mutations to a shared term are visible through all its references in that model.
-Separate decoding calls do not share cached objects.
+Note that models decoded from a serialized format may share repeated terms (within one
+decoding call), regardless of whether the term class is itself mutable or has mutable
+members. Thus, changes to one of the terms will be visible all throughout the model.
 """
 
 import warnings
