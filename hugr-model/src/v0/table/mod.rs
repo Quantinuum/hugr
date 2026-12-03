@@ -153,7 +153,7 @@ impl<'a> Module<'a> {
     /// [ast]: crate::v0::ast
     #[must_use]
     pub fn as_ast(&self) -> Option<ast::Module> {
-        ast::ViewContext::new(self).module()
+        ast::AstExport::new(self).module()
     }
 }
 

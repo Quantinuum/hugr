@@ -4,26 +4,20 @@ use super::{
     LinkName, Module, Node, Operation, Param, Region, SeqPart, Symbol, SymbolIdent, SymbolName,
     Term, VarName,
 };
-use crate::v0::table::{self, NodeId, TermId, VarId, View};
-
-impl<'a> View<'a, TermId> for Term {
-    fn view(module: &'a table::Module<'a>, id: TermId) -> Option<Self> {
-        ViewContext::new(module).term(id)
-    }
-}
+use crate::v0::table::{self, View};
 
 /// A module-local table-to-AST conversion that preserves shared term storage.
 ///
 /// Each term ID is expanded once. Cloning the cached term then shares its
 /// reference-counted children without retaining the source table's arena.
 /// [`table::Module::as_ast`] creates one context for the entire module.
-pub struct ViewContext<'a> {
+pub struct AstExport<'a> {
     module: &'a table::Module<'a>,
     terms: Vec<Option<Term>>,
     visiting: Vec<bool>,
 }
 
-impl<'a> ViewContext<'a> {
+impl<'a> AstExport<'a> {
     /// Create a fresh conversion context for one module.
     pub fn new(module: &'a table::Module<'a>) -> Self {
         Self {
@@ -44,7 +38,7 @@ impl<'a> ViewContext<'a> {
     ///
     /// The invalid sentinel ID becomes a wildcard, matching [`table::Module::get_term`].
     /// Other out-of-bounds IDs and cyclic term references return `None`.
-    pub fn term(&mut self, id: TermId) -> Option<Term> {
+    pub fn term(&mut self, id: table::TermId) -> Option<Term> {
         if !id.is_valid() {
             return self.term_data(id);
         }
@@ -60,7 +54,7 @@ impl<'a> ViewContext<'a> {
         result
     }
 
-    fn term_data(&mut self, id: TermId) -> Option<Term> {
+    fn term_data(&mut self, id: table::TermId) -> Option<Term> {
         let term = self.module.get_term(id)?;
         Some(match term {
             table::Term::Wildcard => Term::Wildcard,
@@ -77,7 +71,7 @@ impl<'a> ViewContext<'a> {
         })
     }
 
-    fn term_slice(&mut self, ids: &[TermId]) -> Option<Vec<Term>> {
+    fn term_slice(&mut self, ids: &[table::TermId]) -> Option<Vec<Term>> {
         ids.iter().map(|id| self.term(*id)).collect()
     }
 
@@ -92,7 +86,7 @@ impl<'a> ViewContext<'a> {
         })
     }
 
-    fn node(&mut self, id: NodeId) -> Option<Node> {
+    fn node(&mut self, id: table::NodeId) -> Option<Node> {
         let node = self.module.get_node(id)?;
 
         let operation = match node.operation {
@@ -148,7 +142,8 @@ impl<'a> ViewContext<'a> {
             signature,
         })
     }
-    fn optional_term(&mut self, id: Option<TermId>) -> Option<Option<Term>> {
+
+    fn optional_term(&mut self, id: Option<table::TermId>) -> Option<Option<Term>> {
         Some(match id {
             Some(id) => Some(self.term(id)?),
             None => None,
@@ -208,26 +203,29 @@ macro_rules! impl_cached_view {
     ($source:ty, $target:ty, $method:ident) => {
         impl<'a> View<'a, $source> for $target {
             fn view(module: &'a table::Module<'a>, source: $source) -> Option<Self> {
-                ViewContext::new(module).$method(source)
+                AstExport::new(module).$method(source)
             }
         }
     };
 }
 
-impl_cached_view!(NodeId, Node, node);
+// Cached export for certain entrypoints
+impl_cached_view!(table::TermId, Term, term);
+impl_cached_view!(table::NodeId, Node, node);
 impl_cached_view!(table::RegionId, Region, region);
 impl_cached_view!(table::Symbol<'a>, Symbol, symbol);
 impl_cached_view!(table::Param<'a>, Param, param);
 impl_cached_view!(table::SeqPart, SeqPart, seq_part);
 
+// Uncached export for others
 impl<'a> View<'a, table::LinkIndex> for LinkName {
     fn view(_module: &'a table::Module<'a>, index: table::LinkIndex) -> Option<Self> {
         Some(LinkName::new_index(index))
     }
 }
 
-impl<'a> View<'a, VarId> for VarName {
-    fn view(module: &'a table::Module<'a>, id: VarId) -> Option<Self> {
+impl<'a> View<'a, table::VarId> for VarName {
+    fn view(module: &'a table::Module<'a>, id: table::VarId) -> Option<Self> {
         let node = module.get_node(id.0)?;
 
         let symbol = match node.operation {
@@ -245,16 +243,16 @@ impl<'a> View<'a, VarId> for VarName {
     }
 }
 
-impl<'a> View<'a, NodeId> for SymbolName {
-    fn view(module: &'a table::Module<'a>, id: NodeId) -> Option<Self> {
+impl<'a> View<'a, table::NodeId> for SymbolName {
+    fn view(module: &'a table::Module<'a>, id: table::NodeId) -> Option<Self> {
         let node = module.get_node(id)?;
         let name = node.operation.symbol()?;
         Some(Self(name.into()))
     }
 }
 
-impl<'a> View<'a, NodeId> for SymbolIdent {
-    fn view(module: &'a table::Module<'a>, id: NodeId) -> Option<Self> {
+impl<'a> View<'a, table::NodeId> for SymbolIdent {
+    fn view(module: &'a table::Module<'a>, id: table::NodeId) -> Option<Self> {
         let node = module.get_node(id)?;
         let name = node.operation.symbol()?;
         Some(Self {
@@ -314,13 +312,13 @@ mod tests {
     #[test]
     fn preserves_wildcard_sentinel() {
         let mut module = table::Module::default();
-        let sentinel = TermId::default();
+        let sentinel = table::TermId::default();
         assert_eq!(module.view(sentinel), Some(Term::Wildcard));
 
         let parts = [table::SeqPart::Item(sentinel)];
         let list = module.insert_term(table::Term::List(&parts));
         assert_eq!(
-            ViewContext::new(&module).term(list),
+            AstExport::new(&module).term(list),
             Some(Term::List(Arc::from([SeqPart::Item(Term::Wildcard)])))
         );
     }
@@ -328,14 +326,14 @@ mod tests {
     #[test]
     fn rejects_cyclic_and_out_of_bounds_terms() {
         let mut module = table::Module::default();
-        let parts = [table::SeqPart::Item(TermId(0))];
+        let parts = [table::SeqPart::Item(table::TermId(0))];
         let cycle = module.insert_term(table::Term::List(&parts));
         let valid = module.insert_term(table::Term::Wildcard);
-        let mut context = ViewContext::new(&module);
+        let mut context = AstExport::new(&module);
 
         assert!(context.term(cycle).is_none());
         assert!(context.term(cycle).is_none());
-        assert!(context.term(TermId(2)).is_none());
+        assert!(context.term(table::TermId(2)).is_none());
         assert_eq!(context.term(valid), Some(Term::Wildcard));
     }
 }
