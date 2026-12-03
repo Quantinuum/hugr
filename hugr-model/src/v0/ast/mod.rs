@@ -36,7 +36,7 @@ mod view;
 
 pub use parse::ParseError;
 #[cfg(feature = "pyo3")]
-pub use python::PythonContext;
+pub use python::PythonExport;
 pub use resolve::ResolveError;
 pub use view::ViewContext;
 

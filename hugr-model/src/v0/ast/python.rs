@@ -12,8 +12,8 @@ use pyo3::{
     types::{PyAnyMethods, PyStringMethods as _, PyTypeMethods as _},
 };
 
-mod context;
-pub use context::PythonContext;
+mod export;
+pub use export::PythonExport;
 
 /// Convert a Python semver value to the AST's compact `major.minor.patch` version.
 ///
@@ -129,7 +129,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Term {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.term(self)
+        PythonExport::new(py)?.term(self)
     }
 }
 
@@ -155,7 +155,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &SeqPart {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.seq_part(self)
+        PythonExport::new(py)?.seq_part(self)
     }
 }
 
@@ -175,7 +175,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Param {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.param(self)
+        PythonExport::new(py)?.param(self)
     }
 }
 
@@ -234,7 +234,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Symbol {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.symbol(self)
+        PythonExport::new(py)?.symbol(self)
     }
 }
 
@@ -266,7 +266,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Node {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.node(self)
+        PythonExport::new(py)?.node(self)
     }
 }
 
@@ -339,7 +339,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Operation {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.operation(self)
+        PythonExport::new(py)?.operation(self)
     }
 }
 
@@ -371,7 +371,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Region {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.region(self)
+        PythonExport::new(py)?.region(self)
     }
 }
 
@@ -390,7 +390,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Module {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.module(self)
+        PythonExport::new(py)?.module(self)
     }
 }
 
@@ -409,7 +409,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Package {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        PythonContext::new(py)?.package(self)
+        PythonExport::new(py)?.package(self)
     }
 }
 

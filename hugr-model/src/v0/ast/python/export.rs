@@ -30,20 +30,18 @@ impl<'ast> TermKey<'ast> {
     }
 }
 
-/// A single AST-to-Python conversion, preserving shared compound terms.
+/// Conversion helper from the Rust AST representation to Python ``hugr.model``. Reuses Python class
+/// instances across repeated type terms, all other
 ///
-/// The AST borrow keeps allocation identities valid for the entire conversion.
-/// Cached Python references are strong, interpreter-local, and released when
-/// the context is dropped. Returned objects retain shared terms independently.
-/// The AST's [`pyo3::IntoPyObject`] implementations create a context automatically;
-/// converting a [`Package`] uses one context for all its modules.
-pub struct PythonContext<'ast, 'py> {
+/// Note: The AST lifetime ensures that the AST Term backing allocation identities stay valid for
+/// the duration of the conversion.
+pub struct PythonExport<'ast, 'py> {
     module: Bound<'py, PyModule>,
     classes: FxHashMap<&'static str, Bound<'py, PyAny>>,
     terms: FxHashMap<TermKey<'ast>, Bound<'py, PyAny>>,
 }
 
-impl<'ast, 'py> PythonContext<'ast, 'py> {
+impl<'ast, 'py> PythonExport<'ast, 'py> {
     /// Create a conversion context in the attached Python interpreter.
     pub fn new(py: Python<'py>) -> PyResult<Self> {
         Ok(Self {
@@ -62,7 +60,9 @@ impl<'ast, 'py> PythonContext<'ast, 'py> {
         Ok(class)
     }
 
-    /// Convert a package using one shared Python-object cache.
+    /// Convert a package.
+    ///
+    /// Note: Repeated Terms may share Python objects across modules.
     pub fn package(&mut self, package: &'ast Package) -> PyResult<Bound<'py, PyAny>> {
         let modules = package
             .modules
@@ -78,12 +78,8 @@ impl<'ast, 'py> PythonContext<'ast, 'py> {
         self.class("Module")?.call1((root,))
     }
 
-    /// Convert a term, reusing objects for identical shared AST allocations.
-    ///
-    /// The variant and application symbol are part of the key: argument storage
-    /// alone does not identify an application. Python model terms remain mutable
-    /// through their child sequences, so mutations to shared terms are visible
-    /// through every reference within the converted model.
+    /// Construct the Python variant of the given term, reusing Python class instances across
+    /// repeated terms.
     pub fn term(&mut self, term: &'ast Term) -> PyResult<Bound<'py, PyAny>> {
         let key = TermKey::new(term);
         if let Some(cached) = key.and_then(|key| self.terms.get(&key)) {
@@ -206,7 +202,9 @@ impl<'ast, 'py> PythonContext<'ast, 'py> {
         }
     }
 
-    /// Convert a graph node without sharing the mutable node itself.
+    /// Convert a graph node.
+    ///
+    /// Note that since this export only shares type terms, node instances are always distinct.
     pub fn node(&mut self, node: &'ast Node) -> PyResult<Bound<'py, PyAny>> {
         let operation = self.operation(&node.operation)?;
         let regions = node
