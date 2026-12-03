@@ -30,8 +30,10 @@ impl<'ast> TermKey<'ast> {
     }
 }
 
-/// Conversion helper from the Rust AST representation to Python ``hugr.model``. Reuses Python class
-/// instances across repeated type terms, all other
+/// Conversion helper from the Rust AST representation to Python ``hugr.model``.
+///
+/// Reuses Python class instances across repeated type terms, all other objects (such as nodes,
+/// regions, symbols, etc.) have distinct class instances.
 ///
 /// Note: The AST lifetime ensures that the AST Term backing allocation identities stay valid for
 /// the duration of the conversion.
@@ -203,8 +205,6 @@ impl<'ast, 'py> PythonExport<'ast, 'py> {
     }
 
     /// Convert a graph node.
-    ///
-    /// Note that since this export only shares type terms, node instances are always distinct.
     pub fn node(&mut self, node: &'ast Node) -> PyResult<Bound<'py, PyAny>> {
         let operation = self.operation(&node.operation)?;
         let regions = node
