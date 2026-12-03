@@ -16,11 +16,11 @@ from hugr.envelope import (
     read_envelope,
     read_envelope_str,
 )
-from hugr.hugr.base import Hugr
 from hugr.ops import FuncDecl, FuncDefn, Op
 
 if TYPE_CHECKING:
     from hugr.ext import Extension, ExtensionRegistry
+    from hugr.hugr.base import Hugr
     from hugr.hugr.node_port import Node
 
 __all__ = [
@@ -118,6 +118,9 @@ class Package:
     ):
         """Deserialize a hugr model to a Package object.
 
+        Known types and operations are resolved while constructing the modules.
+        Bundled definitions and transitive dependencies are resolved afterward.
+
         Args:
             package: The hugr model representing a Package.
             extensions: If not None, the extensions to include in the package.
@@ -125,30 +128,40 @@ class Package:
                 operations and types. Defaults to the standard extensions, plus any
                 extensions included in the package.
         """
-        from hugr.ext import ExtensionRegistry
+        from hugr.ext import ExtensionRegistry, ExtensionResolutionResult
+        from hugr.model.load import ModelImport
+        from hugr.std import _std_extensions
 
         if extensions is None:
             extensions = []
         registry = ExtensionRegistry.from_extensions(extensions)
         if resolve_from is not None:
             registry.extend(resolve_from)
+        registry.extend(_std_extensions())
 
-        pkg = Package([Hugr.from_model(hugr) for hugr in package.modules], extensions)
+        result = ExtensionResolutionResult(
+            used_extensions=ExtensionRegistry.from_extensions(extensions)
+        )
+        modules = []
+        for module in package.modules:
+            loader = ModelImport(module, registry=registry)
+            modules.append(loader.import_module())
+            module_result = loader.resolver.result()
+            result.extend(module_result)
 
-        # Resolve extensions in the modules and inside the bundled extension
-        # definitions.
+        # Resolve dependencies inside bundled and used extension definitions.
         #
         # TODO: Remove the None compatibility path once encoded HUGRs without
         # extension version information are no longer supported.
         # <http://github.com/Quantinuum/hugr/issues/3086>
         #
-        # If model import leaves a custom op/type version as None, this registry
-        # pass selects the latest registered extension version. That is only a
+        # If a custom op/type version is None, import selects the latest
+        # registered extension version. That is only a
         # compatibility path for old model encodings that omitted extension
         # versions.
-        pkg.resolve_extensions(registry)
+        result._extend_with_transitive_ops(registry)
 
-        return pkg
+        return Package(modules, extensions)
 
     def to_bytes(self, config: EnvelopeConfig | None = None) -> bytes:
         """Serialize the package to a HUGR envelope byte string.
