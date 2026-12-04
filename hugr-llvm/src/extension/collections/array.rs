@@ -11,10 +11,10 @@
 //! We provide utility functions [`array_fat_pointer_ty`], [`build_array_fat_pointer`], and
 //! [`decompose_array_fat_pointer`] to work with array fat pointers.
 //!
-//! The [`DefaultArrayCodegen`] extension allocates all arrays on the heap using the
-//! standard libc `malloc` and `free` functions. This behaviour can be customized
-//! by providing a different implementation for [`ArrayCodegen::emit_allocate_array`]
-//! and [`ArrayCodegen::emit_free_array`].
+//! The [`DefaultArrayCodegen`] extension allocates arrays on the heap using libc
+//! `malloc` or `aligned_alloc`, and releases them using `free`. This behaviour can
+//! be customized by providing a different implementation for
+//! [`ArrayCodegen::emit_allocate_array_aligned`] and [`ArrayCodegen::emit_free_array`].
 use std::iter;
 use std::iter::zip;
 
@@ -30,6 +30,7 @@ use hugr_core::{HugrView, Node};
 use inkwell::IntPredicate;
 use inkwell::builder::Builder;
 use inkwell::intrinsics::Intrinsic;
+use inkwell::targets::TargetData;
 use inkwell::types::{
     BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, IntType, StructType,
 };
@@ -37,7 +38,7 @@ use inkwell::values::{BasicValue as _, BasicValueEnum, IntValue, PointerValue, S
 use itertools::Itertools;
 
 use crate::emit::emit_value;
-use crate::emit::libc::{emit_libc_free, emit_libc_malloc};
+use crate::emit::libc::{emit_libc_aligned_alloc, emit_libc_free, emit_libc_malloc};
 use crate::{CodegenExtension, CodegenExtsBuilder};
 use crate::{
     emit::{EmitFuncContext, RowPromise, deaggregate_call_result},
@@ -70,10 +71,8 @@ impl<'a, H: HugrView<Node = Node> + 'a> CodegenExtsBuilder<'a, H> {
 /// the offset instead of mutating the pointer. This way, we can still free the original
 /// pointer when the array is discarded after a pop.
 ///
-/// By default, all arrays are allocated on the heap using the standard libc `malloc`
-/// and `free` functions. This behaviour can be customized by providing a different
-/// implementation for [`ArrayCodegen::emit_allocate_array`] and
-/// [`ArrayCodegen::emit_free_array`].
+/// Customize allocation and deallocation with [`ArrayCodegen::emit_allocate_array_aligned`]
+/// and [`ArrayCodegen::emit_free_array`].
 pub trait ArrayCodegen: Clone {
     /// Emit an allocation of `size` bytes and return the corresponding pointer.
     ///
@@ -86,6 +85,21 @@ pub trait ArrayCodegen: Clone {
     ) -> Result<PointerValue<'c>> {
         let ptr = emit_libc_malloc(ctx, size.into())?;
         Ok(ptr.into_pointer_value())
+    }
+
+    /// Emit an allocation of `size` bytes with at least `alignment` bytes of alignment.
+    ///
+    /// The caller supplies the element type's ABI alignment, and the size is a
+    /// multiple of that alignment. The default implementation delegates to
+    /// [`Self::emit_allocate_array`]. Override this method if that allocator's
+    /// alignment guarantee is insufficient for the element types you support.
+    fn emit_allocate_array_aligned<'c, H: HugrView<Node = Node>>(
+        &self,
+        ctx: &mut EmitFuncContext<'c, '_, H>,
+        size: IntValue<'c>,
+        _alignment: u32,
+    ) -> Result<PointerValue<'c>> {
+        self.emit_allocate_array(ctx, size)
     }
 
     /// Emit an deallocation of a pointer.
@@ -176,12 +190,25 @@ pub trait ArrayCodegen: Clone {
     }
 }
 
-/// A trivial implementation of [`ArrayCodegen`] which passes all methods
-/// through to their default implementations.
+/// An [`ArrayCodegen`] implementation that uses libc to allocate and free array storage.
 #[derive(Default, Clone)]
 pub struct DefaultArrayCodegen;
 
-impl ArrayCodegen for DefaultArrayCodegen {}
+impl ArrayCodegen for DefaultArrayCodegen {
+    fn emit_allocate_array_aligned<'c, H: HugrView<Node = Node>>(
+        &self,
+        ctx: &mut EmitFuncContext<'c, '_, H>,
+        size: IntValue<'c>,
+        alignment: u32,
+    ) -> Result<PointerValue<'c>> {
+        // The supported 64-bit runtimes provide at least 8-byte alignment from malloc.
+        if alignment <= 8 {
+            self.emit_allocate_array(ctx, size)
+        } else {
+            emit_libc_aligned_alloc(ctx, alignment, size)
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct ArrayCodegenExtension<CCG>(CCG);
@@ -342,7 +369,7 @@ pub fn decompose_array_fat_pointer<'c>(
     ))
 }
 
-/// Helper function to allocate a fat array pointer.
+/// Allocate array storage using the element type's ABI alignment from the module's data layout.
 ///
 /// Returns a pointer and a struct: The pointer points to the first element of the
 /// array, and the struct (aka fat array pointer) contains that pointer and an offset
@@ -353,12 +380,18 @@ pub fn build_array_alloc<'c, H: HugrView<Node = Node>>(
     elem_ty: BasicTypeEnum<'c>,
     size: u64,
 ) -> Result<(PointerValue<'c>, StructValue<'c>)> {
+    let target_data = {
+        let layout = ctx.get_current_module().get_data_layout();
+        TargetData::create(layout.as_str().to_str()?)
+    };
+    let alignment = target_data.get_abi_alignment(&elem_ty);
     let usize_t = usize_ty(&ctx.typing_session());
     let length = usize_t.const_int(size, false);
+    // LLVM's allocation size includes padding so each array element starts at its ABI alignment.
     let size_value = ctx
         .builder()
         .build_int_mul(length, elem_ty.size_of().unwrap(), "")?;
-    let array_ptr = ccg.emit_allocate_array(ctx, size_value)?;
+    let array_ptr = ccg.emit_allocate_array_aligned(ctx, size_value, alignment)?;
     let offset = usize_t.const_zero();
     let array_v = build_array_fat_pointer(ctx, array_ptr, offset)?;
     Ok((array_ptr, array_v))
@@ -955,15 +988,59 @@ mod test {
         type_row,
         types::Signature,
     };
+    use inkwell::targets::TargetData;
     use itertools::Itertools as _;
     use rstest::rstest;
 
     use crate::{
         check_emission,
-        emit::test::SimpleHugrConfig,
+        emit::{
+            EmitFuncContext,
+            test::{Emission, SimpleHugrConfig},
+        },
         test::{TestContext, exec_ctx, llvm_ctx},
         utils::{IntOpBuilder, LogicOpBuilder},
     };
+
+    use super::{ArrayCodegen, DefaultArrayCodegen, build_array_alloc};
+
+    #[rstest]
+    fn alloc_overaligned_elements(mut exec_ctx: TestContext) {
+        exec_ctx.add_extensions(|cge| cge.add_default_prelude_extensions());
+        let emit_context = exec_ctx.get_emit_module_context();
+        // This vector has a 32-byte ABI alignment and a 64-byte preferred alignment.
+        let target_data = TargetData::create("v512:256:512");
+        emit_context
+            .module()
+            .set_data_layout(&target_data.get_data_layout());
+        let i64_ty = exec_ctx.iw_context().i64_type();
+        let elem_ty = exec_ctx.iw_context().i32_type().vec_type(16);
+        let func = emit_context.module().add_function(
+            "check_array_alloc",
+            i64_ty.fn_type(&[], false),
+            None,
+        );
+        let mut ctx = EmitFuncContext::new(emit_context, func).unwrap();
+        let (ptr, _) =
+            build_array_alloc(&mut ctx, &DefaultArrayCodegen, elem_ty.into(), 2).unwrap();
+        let addr = ctx.builder().build_ptr_to_int(ptr, i64_ty, "").unwrap();
+        DefaultArrayCodegen.emit_free_array(&mut ctx, ptr).unwrap();
+        ctx.builder().build_return(Some(&addr)).unwrap();
+        let (emit_context, _) = ctx.finish().unwrap();
+        let (module, _) = emit_context.finish();
+        let emission = Emission::new(module);
+        emission.verify().unwrap();
+
+        let ir = emission.module().print_to_string();
+        assert!(
+            ir.to_str()
+                .unwrap()
+                .contains("call ptr @aligned_alloc(i64 32,")
+        );
+        let addr = emission.jit_exec::<u64>("check_array_alloc").unwrap();
+        assert_ne!(addr, 0);
+        assert_eq!(addr % 32, 0);
+    }
 
     #[rstest]
     fn emit_all_ops(mut llvm_ctx: TestContext) {
