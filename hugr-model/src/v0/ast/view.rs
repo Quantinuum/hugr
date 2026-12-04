@@ -6,7 +6,7 @@ use super::{
 };
 use crate::v0::table::{self, View};
 
-/// A module-local table-to-AST conversion that preserves shared term storage.
+/// Export helper that preserves shared term storage.
 ///
 /// Each term ID is expanded once. Cloning the cached term then shares its
 /// reference-counted children without retaining the source table's arena.
@@ -14,6 +14,8 @@ use crate::v0::table::{self, View};
 pub struct AstExport<'a> {
     module: &'a table::Module<'a>,
     terms: Vec<Option<Term>>,
+    /// Whether the term at the index is currently being visited, used to avoid infinite recursion
+    /// on cyclic terms.
     visiting: Vec<bool>,
 }
 
@@ -36,14 +38,14 @@ impl<'a> AstExport<'a> {
 
     /// Convert a term, reusing an earlier expansion of the same ID.
     ///
-    /// The invalid sentinel ID becomes a wildcard, matching [`table::Module::get_term`].
+    /// The invalid sentinel ID becomes a [`Term::Wildcard`] similar to [`table::Module::get_term`].
     /// Other out-of-bounds IDs and cyclic term references return `None`.
     pub fn term(&mut self, id: table::TermId) -> Option<Term> {
         if !id.is_valid() {
             return self.term_data(id);
         }
-        if let Some(term) = self.terms.get(id.index())?.as_ref() {
-            return Some(term.clone());
+        if let Some(cached) = self.terms.get(id.index())?.as_ref() {
+            return Some(cached.clone());
         }
         if std::mem::replace(&mut self.visiting[id.index()], true) {
             return None;
@@ -199,7 +201,7 @@ impl<'a> AstExport<'a> {
     }
 }
 
-macro_rules! impl_cached_view {
+macro_rules! impl_cached_view_entrypoint {
     ($source:ty, $target:ty, $method:ident) => {
         impl<'a> View<'a, $source> for $target {
             fn view(module: &'a table::Module<'a>, source: $source) -> Option<Self> {
@@ -209,15 +211,15 @@ macro_rules! impl_cached_view {
     };
 }
 
-// Cached export for certain entrypoints
-impl_cached_view!(table::TermId, Term, term);
-impl_cached_view!(table::NodeId, Node, node);
-impl_cached_view!(table::RegionId, Region, region);
-impl_cached_view!(table::Symbol<'a>, Symbol, symbol);
-impl_cached_view!(table::Param<'a>, Param, param);
-impl_cached_view!(table::SeqPart, SeqPart, seq_part);
+// Cached export for certain entrypoints; view implementation in cache
+impl_cached_view_entrypoint!(table::TermId, Term, term);
+impl_cached_view_entrypoint!(table::NodeId, Node, node);
+impl_cached_view_entrypoint!(table::RegionId, Region, region);
+impl_cached_view_entrypoint!(table::Symbol<'a>, Symbol, symbol);
+impl_cached_view_entrypoint!(table::Param<'a>, Param, param);
+impl_cached_view_entrypoint!(table::SeqPart, SeqPart, seq_part);
 
-// Uncached export for others
+// Uncached export for others; cache does not contain equivalents
 impl<'a> View<'a, table::LinkIndex> for LinkName {
     fn view(_module: &'a table::Module<'a>, index: table::LinkIndex) -> Option<Self> {
         Some(LinkName::new_index(index))
