@@ -79,7 +79,7 @@ class ModelExport:
 
         # Add an order hint key to the node if necessary
         if _has_order_links(self.hugr, node):
-            meta.append(model.Apply("core.order_hint.key", [model.Literal(node.idx)]))
+            meta.append(model.Apply("core.order_hint.key", (model.Literal(node.idx),)))
 
         match node_data.op:
             case DFG() as op:
@@ -87,7 +87,7 @@ class ModelExport:
 
                 return model.Node(
                     operation=model.Dfg(),
-                    regions=[region],
+                    regions=(region,),
                     signature=op.outer_signature().to_model(),
                     inputs=inputs,
                     outputs=outputs,
@@ -149,7 +149,7 @@ class ModelExport:
                 signature = op.outer_signature().to_model()
                 return model.Node(
                     operation=model.TailLoop(),
-                    regions=[region],
+                    regions=(region,),
                     signature=signature,
                     inputs=inputs,
                     outputs=outputs,
@@ -164,10 +164,10 @@ class ModelExport:
                 region = self.export_region_dfg(node)
 
                 if op.visibility == "Private":
-                    meta.append(model.Apply("core.title", [model.Literal(op.f_name)]))
+                    meta.append(model.Apply("core.title", (model.Literal(op.f_name),)))
 
                 return model.Node(
-                    operation=model.DefineFunc(symbol), regions=[region], meta=meta
+                    operation=model.DefineFunc(symbol), regions=(region,), meta=meta
                 )
 
             case FuncDecl() as op:
@@ -177,7 +177,7 @@ class ModelExport:
                 )
 
                 if op.visibility == "Private":
-                    meta.append(model.Apply("core.title", [model.Literal(op.f_name)]))
+                    meta.append(model.Apply("core.title", (model.Literal(op.f_name),)))
 
                 return model.Node(operation=model.DeclareFunc(symbol), meta=meta)
 
@@ -204,7 +204,9 @@ class ModelExport:
                 )
 
             case Call() as op:
-                input_types = [type.to_model() for type in op.instantiation.input]
+                input_types: Sequence[model.SeqPart] = [
+                    type.to_model() for type in op.instantiation.input
+                ]
                 output_types = [type.to_model() for type in op.instantiation.output]
                 signature = op.instantiation.to_model()
                 func_args = cast(
@@ -227,11 +229,11 @@ class ModelExport:
                     operation=model.CustomOp(
                         model.Apply(
                             "core.call",
-                            [
+                            (
                                 model.List(input_types),
                                 model.List(output_types),
                                 func,
-                            ],
+                            ),
                         )
                     ),
                     signature=signature,
@@ -256,10 +258,10 @@ class ModelExport:
 
                 return model.Node(
                     operation=model.CustomOp(
-                        model.Apply("core.load_const", [instantiation, func])
+                        model.Apply("core.load_const", (instantiation, func))
                     ),
                     signature=signature,
-                    inputs=[],
+                    inputs=(),
                     outputs=outputs,
                     meta=meta,
                 )
@@ -270,25 +272,25 @@ class ModelExport:
 
                 func = model.Apply(
                     "core.fn",
-                    [model.List(input_types), model.List(output_types)],
+                    (model.List(input_types), model.List(output_types)),
                 )
 
                 signature = model.Apply(
                     "core.fn",
-                    [
-                        model.List([func, *input_types]),
+                    (
+                        model.List((func, *input_types)),
                         model.List(output_types),
-                    ],
+                    ),
                 )
 
                 return model.Node(
                     operation=model.CustomOp(
                         model.Apply(
                             "core.call_indirect",
-                            [
+                            (
                                 model.List(input_types),
                                 model.List(output_types),
-                            ],
+                            ),
                         )
                     ),
                     signature=signature,
@@ -309,10 +311,10 @@ class ModelExport:
 
                 return model.Node(
                     operation=model.CustomOp(
-                        model.Apply("core.load_const", [type, value])
+                        model.Apply("core.load_const", (type, value))
                     ),
                     signature=signature,
-                    inputs=[],
+                    inputs=(),
                     outputs=outputs,
                     meta=meta,
                 )
@@ -329,36 +331,36 @@ class ModelExport:
                     signature=signature,
                     inputs=inputs,
                     outputs=outputs,
-                    regions=[region],
+                    regions=(region,),
                     meta=meta,
                 )
 
             case DataflowBlock() as op:
                 region = self.export_region_dfg(node)
 
-                input_types = [model.List([type.to_model() for type in op.inputs])]
+                input_types = (model.List([type.to_model() for type in op.inputs]),)
 
                 other_output_types = [type.to_model() for type in op.other_outputs]
                 output_types = [
                     model.List(
-                        [
+                        (
                             *[type.to_model() for type in row],
                             *other_output_types,
-                        ]
+                        )
                     )
                     for row in op.sum_ty.variant_rows
                 ]
 
                 signature = model.Apply(
                     "core.ctrl",
-                    [model.List(input_types), model.List(output_types)],
+                    (model.List(input_types), model.List(output_types)),
                 )
 
                 return model.Node(
                     operation=model.Block(),
                     inputs=inputs,
                     outputs=outputs,
-                    regions=[region],
+                    regions=(region,),
                     signature=signature,
                     meta=meta,
                 )
@@ -380,7 +382,7 @@ class ModelExport:
 
                 return model.Node(
                     operation=model.CustomOp(
-                        model.Apply("core.make_adt", [variants, types, tag])
+                        model.Apply("core.make_adt", (variants, types, tag))
                     ),
                     inputs=inputs,
                     outputs=outputs,
@@ -403,7 +405,7 @@ class ModelExport:
             meta.append(
                 model.Apply(
                     "compat.meta_json",
-                    [model.Literal(meta_name), model.Literal(meta_json)],
+                    (model.Literal(meta_name), model.Literal(meta_json)),
                 )
             )
 
@@ -458,7 +460,7 @@ class ModelExport:
                     if _has_order_links(self.hugr, child):
                         meta.append(
                             model.Apply(
-                                "core.order_hint.input_key", [model.Literal(child.idx)]
+                                "core.order_hint.input_key", (model.Literal(child.idx),)
                             )
                         )
 
@@ -472,7 +474,8 @@ class ModelExport:
                     if _has_order_links(self.hugr, child):
                         meta.append(
                             model.Apply(
-                                "core.order_hint.output_key", [model.Literal(child.idx)]
+                                "core.order_hint.output_key",
+                                (model.Literal(child.idx),),
                             )
                         )
 
@@ -487,12 +490,12 @@ class ModelExport:
             meta += [
                 model.Apply(
                     "core.order_hint.order",
-                    [model.Literal(child.idx), model.Literal(successor.idx)],
+                    (model.Literal(child.idx), model.Literal(successor.idx)),
                 )
                 for successor in self.hugr.outgoing_order_links(child)
             ]
 
-        signature = model.Apply("core.fn", [source_types, target_types])
+        signature = model.Apply("core.fn", (source_types, target_types))
 
         return model.Region(
             kind=model.RegionKind.DATA_FLOW,
@@ -541,7 +544,7 @@ class ModelExport:
                         # See https://github.com/Quantinuum/hugr/pull/3060.
                         if len(child_node.inputs) == 0:
                             child_node = replace(
-                                child_node, inputs=[f"_{self.link_next}"]
+                                child_node, inputs=(f"_{self.link_next}",)
                             )
                             self.link_next += 1
                         source = child_node.inputs[0]
@@ -560,16 +563,16 @@ class ModelExport:
 
         signature = model.Apply(
             "core.ctrl",
-            [
-                model.List([source_types]),
-                model.List([target_types]),
-            ],
+            (
+                model.List((source_types,)),
+                model.List((target_types,)),
+            ),
         )
 
         return model.Region(
             kind=model.RegionKind.CONTROL_FLOW,
             targets=targets,
-            sources=[source],
+            sources=(source,),
             signature=signature,
             children=children,
             meta=meta,
@@ -594,7 +597,7 @@ class ModelExport:
             match param_type:
                 case TypeTypeParam(bound=TypeBound.Copyable):
                     constraints.append(
-                        model.Apply("core.nonlinear", [model.Var(param_name)])
+                        model.Apply("core.nonlinear", (model.Var(param_name),))
                     )
                 case _:
                     pass
