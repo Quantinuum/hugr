@@ -1090,18 +1090,10 @@ class Hugr(Mapping[Node, NodeData], Generic[OpVarCov]):
 
     @staticmethod
     def from_model(module: model.Module) -> Hugr:
-        """Import from the hugr model format."""
-        # NOTE: We do not do extension resolution here, as it is done by the
-        # `Package.from_model` caller including any bundled extension definitions.
+        """Import from the hugr model format, without resolving extensions."""
         from hugr.model.load import ModelImport
 
-        loader = ModelImport(module=module)
-        for i, node in enumerate(module.root.children):
-            loader.import_node_in_module(node, i)
-        loader.link_ports()
-        loader.link_static_ports()
-        loader.add_module_metadata()
-        return loader.hugr
+        return ModelImport(module=module, registry=None).import_module()
 
     def to_bytes(
         self,

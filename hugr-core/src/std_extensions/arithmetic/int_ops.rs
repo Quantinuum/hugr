@@ -434,6 +434,18 @@ mod test {
     #[case::idiv(IntOpDef::idiv_u.with_log_width(5), &[37, 8], &[4], 5)]
     #[case::imod(IntOpDef::imod_u.with_log_width(5), &[43, 8], &[3], 5)]
     #[case::ipow(IntOpDef::ipow.with_log_width(5), &[2, 8], &[256], 5)]
+    #[case::ipow_exponent_above_u32_max(
+        IntOpDef::ipow.with_log_width(6),
+        &[u64::MAX, 1_u64 << 32],
+        &[1],
+        6
+    )]
+    #[case::ipow_large_odd_exponent(
+        IntOpDef::ipow.with_log_width(6),
+        &[3, (1_u64 << 40) + 1],
+        &[3_u64.wrapping_pow(1 << 20).wrapping_pow(1 << 20).wrapping_mul(3)],
+        6
+    )]
     #[case::ishl_large_amount(IntOpDef::ishl.with_log_width(6), &[1, 70], &[0], 6)]
     #[case::ishr_large_amount(
         IntOpDef::ishr.with_log_width(6),
