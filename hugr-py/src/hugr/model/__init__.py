@@ -1,7 +1,8 @@
 """Immutable HUGR model data structures.
 
-Sequence arguments are copied to tuples on construction. Decoded models may safely
-share repeated terms. Use :func:`dataclasses.replace` to construct modified models.
+Sequence arguments are normalized to tuples on construction; exact tuples are
+retained as-is. Decoded models may safely share repeated terms.
+Use :func:`dataclasses.replace` to construct modified models.
 """
 
 import warnings
@@ -79,7 +80,8 @@ class Apply(Term):
     args: Sequence[Term] = ()
 
     def __post_init__(self):
-        object.__setattr__(self, "args", tuple(self.args))
+        if type(self.args) is not tuple:
+            object.__setattr__(self, "args", tuple(self.args))
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,8 @@ class List(Term):
     parts: Sequence[SeqPart] = ()
 
     def __post_init__(self):
-        object.__setattr__(self, "parts", tuple(self.parts))
+        if type(self.parts) is not tuple:
+            object.__setattr__(self, "parts", tuple(self.parts))
 
 
 @dataclass(frozen=True)
@@ -109,7 +112,8 @@ class Tuple(Term):
     parts: Sequence[SeqPart] = ()
 
     def __post_init__(self):
-        object.__setattr__(self, "parts", tuple(self.parts))
+        if type(self.parts) is not tuple:
+            object.__setattr__(self, "parts", tuple(self.parts))
 
 
 @dataclass(frozen=True)
@@ -165,8 +169,10 @@ class Symbol:
     version: Version | None = None
 
     def __post_init__(self):
-        object.__setattr__(self, "params", tuple(self.params))
-        object.__setattr__(self, "constraints", tuple(self.constraints))
+        if type(self.params) is not tuple:
+            object.__setattr__(self, "params", tuple(self.params))
+        if type(self.constraints) is not tuple:
+            object.__setattr__(self, "constraints", tuple(self.constraints))
 
     def __str__(self):
         """Convert the symbol to its string representation."""
@@ -307,10 +313,14 @@ class Node:
     signature: Term | None = None
 
     def __post_init__(self):
-        object.__setattr__(self, "inputs", tuple(self.inputs))
-        object.__setattr__(self, "outputs", tuple(self.outputs))
-        object.__setattr__(self, "regions", tuple(self.regions))
-        object.__setattr__(self, "meta", tuple(self.meta))
+        if type(self.inputs) is not tuple:
+            object.__setattr__(self, "inputs", tuple(self.inputs))
+        if type(self.outputs) is not tuple:
+            object.__setattr__(self, "outputs", tuple(self.outputs))
+        if type(self.regions) is not tuple:
+            object.__setattr__(self, "regions", tuple(self.regions))
+        if type(self.meta) is not tuple:
+            object.__setattr__(self, "meta", tuple(self.meta))
 
     def __str__(self) -> str:
         return rust.node_to_string(self)
@@ -339,10 +349,14 @@ class Region:
     signature: Term | None = None
 
     def __post_init__(self):
-        object.__setattr__(self, "sources", tuple(self.sources))
-        object.__setattr__(self, "targets", tuple(self.targets))
-        object.__setattr__(self, "children", tuple(self.children))
-        object.__setattr__(self, "meta", tuple(self.meta))
+        if type(self.sources) is not tuple:
+            object.__setattr__(self, "sources", tuple(self.sources))
+        if type(self.targets) is not tuple:
+            object.__setattr__(self, "targets", tuple(self.targets))
+        if type(self.children) is not tuple:
+            object.__setattr__(self, "children", tuple(self.children))
+        if type(self.meta) is not tuple:
+            object.__setattr__(self, "meta", tuple(self.meta))
 
     def __str__(self):
         """Convert the region to its string representation."""
@@ -377,7 +391,8 @@ class Package:
     modules: Sequence[Module]
 
     def __post_init__(self):
-        object.__setattr__(self, "modules", tuple(self.modules))
+        if type(self.modules) is not tuple:
+            object.__setattr__(self, "modules", tuple(self.modules))
 
     def __str__(self):
         """Convert the package into its string representation."""
