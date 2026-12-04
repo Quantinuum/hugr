@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.2](https://github.com/Quantinuum/hugr/compare/hugr-v0.31.1...hugr-v0.31.2) - 2026-12-04
+
+### Bug Fixes
+
+- Fold ipow with exponents above u32::MAX ([#3392](https://github.com/Quantinuum/hugr/pull/3392))
+
 ## [0.31.1](https://github.com/Quantinuum/hugr/compare/hugr-v0.31.0...hugr-v0.31.1) - 2026-11-23
 
 ### Bug Fixes
