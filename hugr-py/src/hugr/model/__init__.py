@@ -1,4 +1,9 @@
-"""HUGR model data structures."""
+"""HUGR model data structures.
+
+Note that models decoded from a serialized format may share repeated terms (within one
+decoding call), regardless of whether the term class is itself mutable or has mutable
+members. Thus, changes to one of the terms will be visible all throughout the model.
+"""
 
 import warnings
 from collections.abc import Generator, Sequence

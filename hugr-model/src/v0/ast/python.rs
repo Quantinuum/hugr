@@ -12,6 +12,9 @@ use pyo3::{
     types::{PyAnyMethods, PyStringMethods as _, PyTypeMethods as _},
 };
 
+mod export;
+pub use export::PythonExport;
+
 /// Convert a Python semver value to the AST's compact `major.minor.patch` version.
 ///
 /// The model format stores extension versions without prerelease or build metadata,
@@ -126,37 +129,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Term {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        match self {
-            Term::Wildcard => {
-                let py_class = py_module.getattr("Wildcard")?;
-                py_class.call0()
-            }
-            Term::Var(var_name) => {
-                let py_class = py_module.getattr("Var")?;
-                py_class.call1((var_name.as_ref(),))
-            }
-            Term::Apply(symbol_name, terms) => {
-                let py_class = py_module.getattr("Apply")?;
-                py_class.call1((symbol_name, terms.as_ref()))
-            }
-            Term::List(parts) => {
-                let py_class = py_module.getattr("List")?;
-                py_class.call1((parts.as_ref(),))
-            }
-            Term::Literal(literal) => {
-                let py_class = py_module.getattr("Literal")?;
-                py_class.call1((literal,))
-            }
-            Term::Tuple(parts) => {
-                let py_class = py_module.getattr("Tuple")?;
-                py_class.call1((parts.as_ref(),))
-            }
-            Term::Func(region) => {
-                let py_class = py_module.getattr("Func")?;
-                py_class.call1((region.as_ref(),))
-            }
-        }
+        PythonExport::new(py)?.term(self)
     }
 }
 
@@ -182,14 +155,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &SeqPart {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        match self {
-            SeqPart::Item(term) => term.into_pyobject(py),
-            SeqPart::Splice(term) => {
-                let py_class = py_module.getattr("Splice")?;
-                py_class.call1((term,))
-            }
-        }
+        PythonExport::new(py)?.seq_part(self)
     }
 }
 
@@ -209,9 +175,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Param {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        let py_class = py_module.getattr("Param")?;
-        py_class.call1((self.name.as_ref(), &self.r#type))
+        PythonExport::new(py)?.param(self)
     }
 }
 
@@ -270,17 +234,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Symbol {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        let py_class = py_module.getattr("Symbol")?;
-        let version = version_into_python(self.version.as_ref(), py)?;
-        py_class.call1((
-            self.name.as_ref(),
-            &self.visibility,
-            self.params.as_ref(),
-            self.constraints.as_ref(),
-            &self.signature,
-            version,
-        ))
+        PythonExport::new(py)?.symbol(self)
     }
 }
 
@@ -312,16 +266,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Node {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        let py_class = py_module.getattr("Node")?;
-        py_class.call1((
-            &self.operation,
-            self.inputs.as_ref(),
-            self.outputs.as_ref(),
-            self.regions.as_ref(),
-            self.meta.as_ref(),
-            &self.signature,
-        ))
+        PythonExport::new(py)?.node(self)
     }
 }
 
@@ -394,66 +339,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Operation {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        match self {
-            Operation::Invalid => {
-                let py_class = py_module.getattr("InvalidOp")?;
-                py_class.call0()
-            }
-            Operation::Dfg => {
-                let py_class = py_module.getattr("Dfg")?;
-                py_class.call0()
-            }
-            Operation::Cfg => {
-                let py_class = py_module.getattr("Cfg")?;
-                py_class.call0()
-            }
-            Operation::Block => {
-                let py_class = py_module.getattr("Block")?;
-                py_class.call0()
-            }
-            Operation::DefineFunc(symbol) => {
-                let py_class = py_module.getattr("DefineFunc")?;
-                py_class.call1((symbol.as_ref(),))
-            }
-            Operation::DeclareFunc(symbol) => {
-                let py_class = py_module.getattr("DeclareFunc")?;
-                py_class.call1((symbol.as_ref(),))
-            }
-            Operation::DeclareConstructor(symbol) => {
-                let py_class = py_module.getattr("DeclareConstructor")?;
-                py_class.call1((symbol.as_ref(),))
-            }
-            Operation::DeclareOperation(symbol) => {
-                let py_class = py_module.getattr("DeclareOperation")?;
-                py_class.call1((symbol.as_ref(),))
-            }
-            Operation::DeclareAlias(symbol) => {
-                let py_class = py_module.getattr("DeclareAlias")?;
-                py_class.call1((symbol.as_ref(),))
-            }
-            Operation::DefineAlias(symbol, value) => {
-                let py_class = py_module.getattr("DefineAlias")?;
-                py_class.call1((symbol.as_ref(), value))
-            }
-            Operation::TailLoop => {
-                let py_class = py_module.getattr("TailLoop")?;
-                py_class.call0()
-            }
-            Operation::Conditional => {
-                let py_class = py_module.getattr("Conditional")?;
-                py_class.call0()
-            }
-            Operation::Import(name) => {
-                let py_class = py_module.getattr("Import")?;
-                let version = version_into_python(name.version.as_ref(), py)?;
-                py_class.call1((name.name.as_ref(), version))
-            }
-            Operation::Custom(term) => {
-                let py_class = py_module.getattr("CustomOp")?;
-                py_class.call1((term,))
-            }
-        }
+        PythonExport::new(py)?.operation(self)
     }
 }
 
@@ -485,16 +371,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Region {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        let py_class = py_module.getattr("Region")?;
-        py_class.call1((
-            self.kind,
-            self.sources.as_ref(),
-            self.targets.as_ref(),
-            self.children.as_ref(),
-            self.meta.as_ref(),
-            &self.signature,
-        ))
+        PythonExport::new(py)?.region(self)
     }
 }
 
@@ -513,9 +390,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Module {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        let py_class = py_module.getattr("Module")?;
-        py_class.call1((&self.root,))
+        PythonExport::new(py)?.module(self)
     }
 }
 
@@ -534,9 +409,7 @@ impl<'py> pyo3::IntoPyObject<'py> for &Package {
     type Error = pyo3::PyErr;
 
     fn into_pyobject(self, py: pyo3::Python<'py>) -> Result<Self::Output, Self::Error> {
-        let py_module = py.import("hugr.model")?;
-        let py_class = py_module.getattr("Package")?;
-        py_class.call1((&self.modules,))
+        PythonExport::new(py)?.package(self)
     }
 }
 
