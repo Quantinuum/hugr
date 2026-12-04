@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Generic, TypeVar, cast
 
 import hugr.model as model
@@ -539,7 +540,9 @@ class ModelExport:
                         #
                         # See https://github.com/Quantinuum/hugr/pull/3060.
                         if len(child_node.inputs) == 0:
-                            child_node.inputs = [f"_{self.link_next}"]
+                            child_node = replace(
+                                child_node, inputs=[f"_{self.link_next}"]
+                            )
                             self.link_next += 1
                         source = child_node.inputs[0]
                     else:

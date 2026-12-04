@@ -100,6 +100,49 @@ class ModelImportError(Exception):
         super().__init__(f"{message}\n{location_error}")
 
 
+def _clone_type(typ: Type) -> Type:
+    """Copy imported mutable type data, retaining registered extension definitions."""
+    match typ:
+        case FunctionType(inputs, outputs):
+            return FunctionType(
+                [_clone_type(t) for t in inputs], [_clone_type(t) for t in outputs]
+            )
+        case Sum(rows):
+            return Sum([[_clone_type(t) for t in row] for row in rows])
+        case ExtType(definition, args):
+            return ExtType(definition, [_clone_type_arg(arg) for arg in args])
+        case Opaque(name, bound, args, extension, version):
+            return Opaque(
+                name, bound, [_clone_type_arg(arg) for arg in args], extension, version
+            )
+        case _QubitDef():
+            return _QubitDef()
+        case Variable() | RowVariable():
+            return typ
+        case _:
+            error = f"Unexpected imported type: {type(typ).__name__}"
+            raise TypeError(error)
+
+
+def _clone_type_arg(arg: TypeArg) -> TypeArg:
+    match arg:
+        case TypeTypeArg(typ):
+            return TypeTypeArg(_clone_type(typ))
+        case ListArg(elems):
+            return ListArg([_clone_type_arg(elem) for elem in elems])
+        case TupleArg(elems):
+            return TupleArg([_clone_type_arg(elem) for elem in elems])
+        case ListConcatArg(lists):
+            return ListConcatArg([_clone_type_arg(item) for item in lists])
+        case TupleConcatArg(tuples):
+            return TupleConcatArg([_clone_type_arg(item) for item in tuples])
+        case BoundedNatArg() | StringArg() | FloatArg() | BytesArg():
+            return arg
+        case _:
+            error = f"Unexpected imported type argument: {type(arg).__name__}"
+            raise TypeError(error)
+
+
 def _collect_meta_json(node: model.Node) -> NodeMetadata:
     """Collects the `core.meta_json` metadata on the given node."""
     metadata = {}
@@ -242,7 +285,12 @@ class SymbolVersions:
 
 
 class ModelImport:
-    """Import a Hugr, resolving references during construction if given a registry."""
+    """Import a Hugr, resolving references during construction if given a registry.
+
+    Term conversions are cached by identity until the variable bindings change.
+    Cached templates stay private: returned types and arguments copy mutable
+    children, but retain references to registered extension definitions.
+    """
 
     local_vars: dict[str, "LocalVarData"]
     current_symbol: str | None
@@ -273,6 +321,11 @@ class ModelImport:
         self._extensions: dict[tuple[str, Version | None], ext.Extension | None] = {}
         self._registered_extensions: set[int] = set()
         self._prelude_registered = False
+        # Identity keys avoid recursive hashing and keep distinct literals distinct.
+        # Entries retain the source term so temporary terms cannot reuse a cached ID.
+        self._types: dict[int, tuple[model.Term, Type]] = {}
+        self._type_args: dict[int, tuple[model.Term, TypeArg]] = {}
+        self._type_rows: dict[int, tuple[model.Term, list[Type]]] = {}
 
         for node in module.root.children:
             self.record_root_symbol(node)
@@ -953,6 +1006,7 @@ class ModelImport:
             bound = bounds.get(param.name, TypeBound.Linear)
             type = self.import_type_param(param.type, bound=bound)
             self.local_vars[param.name] = LocalVarData(index, type)
+            self._clear_type_cache()
             param_types.append(type)
 
         body = self.import_signature(symbol.signature)
@@ -960,16 +1014,23 @@ class ModelImport:
 
     def exit_symbol(self):
         self.local_vars = {}
+        self._clear_type_cache()
+
+    def _clear_type_cache(self) -> None:
+        # Variables with the same name can have different indices and bounds.
+        self._types.clear()
+        self._type_args.clear()
+        self._type_rows.clear()
 
     def import_signature(self, term: model.Term | None) -> FunctionType:
         match term:
             case None:
                 error = "Signature required."
                 raise ModelImportError(error)
-            case model.Apply("core.fn", [inputs, outputs]):
-                return FunctionType(
-                    self.import_type_row(inputs), self.import_type_row(outputs)
-                )
+            case model.Apply("core.fn", [_, _]):
+                signature = self.import_type(term)
+                assert isinstance(signature, FunctionType)
+                return signature
             case _:
                 error = "Invalid signature."
                 raise ModelImportError(error, term)
@@ -1013,30 +1074,40 @@ class ModelImport:
 
     def import_type_arg(self, term: model.Term) -> TypeArg:
         """Import a TypeArg from a model Term."""
+        return _clone_type_arg(self._import_type_arg(term))
 
+    def _import_type_arg(self, term: model.Term) -> TypeArg:
+        cached = self._type_args.get(id(term))
+        if cached is None:
+            result = self._import_type_arg_uncached(term)
+            self._type_args[id(term)] = (term, result)
+            return result
+        return cached[1]
+
+    def _import_type_arg_uncached(self, term: model.Term) -> TypeArg:
         def import_list(term: model.Term) -> TypeArg:
             lists: list[TypeArg] = []
 
             for group in _group_seq_parts(term.to_list_parts()):
                 if isinstance(group, list):
                     lists.append(
-                        ListArg([self.import_type_arg(item) for item in group])
+                        ListArg([self._import_type_arg(item) for item in group])
                     )
                 else:
-                    lists.append(self.import_type_arg(group))
+                    lists.append(self._import_type_arg(group))
 
             return ListConcatArg(lists).flatten()
 
         def import_tuple(term: model.Term) -> TypeArg:
             tuples: list[TypeArg] = []
 
-            for group in _group_seq_parts(term.to_list_parts()):
+            for group in _group_seq_parts(term.to_tuple_parts()):
                 if isinstance(group, list):
                     tuples.append(
-                        TupleArg([self.import_type_arg(item) for item in group])
+                        TupleArg([self._import_type_arg(item) for item in group])
                     )
                 else:
-                    tuples.append(self.import_type_arg(group))
+                    tuples.append(self._import_type_arg(group))
 
             return TupleConcatArg(tuples).flatten()
 
@@ -1055,19 +1126,30 @@ class ModelImport:
                 return import_tuple(term)
             case _:
                 # Assume it's a TypeTypeArg
-                return TypeTypeArg(self.import_type(term))
+                return TypeTypeArg(self._import_type(term))
 
     def import_type(self, term: model.Term) -> Type:
         """Import the type from a model Term."""
+        return _clone_type(self._import_type(term))
+
+    def _import_type(self, term: model.Term) -> Type:
+        cached = self._types.get(id(term))
+        if cached is None:
+            result = self._import_type_uncached(term)
+            self._types[id(term)] = (term, result)
+            return result
+        return cached[1]
+
+    def _import_type_uncached(self, term: model.Term) -> Type:
         match term:
             case model.Apply("core.fn", [inputs, outputs]):
                 return FunctionType(
-                    self.import_type_row(inputs), self.import_type_row(outputs)
+                    self._import_type_row(inputs), self._import_type_row(outputs)
                 )
             case model.Apply("core.adt", [variants]):
                 return Sum(
                     [
-                        self.import_type_row(variant)
+                        self._import_type_row(variant)
                         for variant in _import_closed_list(variants)
                     ]
                 )
@@ -1084,7 +1166,7 @@ class ModelImport:
                     extension,
                     type_id,
                     extension_version,
-                    [self.import_type_arg(arg) for arg in args],
+                    [self._import_type_arg(arg) for arg in args],
                 )
             case model.Var(name):
                 var_data = self.lookup_var(name)
@@ -1094,6 +1176,17 @@ class ModelImport:
                 raise ModelImportError(error, term)
 
     def import_type_row(self, term: model.Term) -> list[Type]:
+        return [_clone_type(typ) for typ in self._import_type_row(term)]
+
+    def _import_type_row(self, term: model.Term) -> list[Type]:
+        cached = self._type_rows.get(id(term))
+        if cached is not None:
+            return cached[1]
+        result = self._import_type_row_uncached(term)
+        self._type_rows[id(term)] = (term, result)
+        return result
+
+    def _import_type_row_uncached(self, term: model.Term) -> list[Type]:
         def import_part(part: model.SeqPart) -> Type:
             if isinstance(part, model.Splice):
                 if isinstance(part.seq, model.Var):
@@ -1103,7 +1196,7 @@ class ModelImport:
                     error = "Can only import spliced variables."
                     raise ModelImportError(error, term)
             else:
-                return self.import_type(part)
+                return self._import_type(part)
 
         return [import_part(part) for part in term.to_list_parts()]
 

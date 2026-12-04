@@ -1,8 +1,7 @@
-"""HUGR model data structures.
+"""Immutable HUGR model data structures.
 
-Note that models decoded from a serialized format may share repeated terms (within one
-decoding call), regardless of whether the term class is itself mutable or has mutable
-members. Thus, changes to one of the terms will be visible all throughout the model.
+Sequence arguments are copied to tuples on construction. Decoded models may safely
+share repeated terms. Use :func:`dataclasses.replace` to construct modified models.
 """
 
 import warnings
@@ -77,7 +76,10 @@ class Apply(Term):
     """Symbol application."""
 
     symbol: str
-    args: Sequence[Term] = field(default_factory=list)
+    args: Sequence[Term] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "args", tuple(self.args))
 
 
 @dataclass(frozen=True)
@@ -94,14 +96,20 @@ SeqPart = Term | Splice
 class List(Term):
     """List of static data."""
 
-    parts: Sequence[SeqPart] = field(default_factory=list)
+    parts: Sequence[SeqPart] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "parts", tuple(self.parts))
 
 
 @dataclass(frozen=True)
 class Tuple(Term):
     """Tuple of static data."""
 
-    parts: Sequence[SeqPart] = field(default_factory=list)
+    parts: Sequence[SeqPart] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "parts", tuple(self.parts))
 
 
 @dataclass(frozen=True)
@@ -119,7 +127,7 @@ class Func(Term):
     region: "Region"
 
 
-@dataclass
+@dataclass(frozen=True)
 class Param:
     """A parameter to a Symbol."""
 
@@ -136,7 +144,7 @@ class Param:
         return rust.string_to_param(s)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Symbol:
     """A named symbol.
 
@@ -151,10 +159,14 @@ class Symbol:
 
     name: str
     visibility: Visibility
-    params: Sequence[Param] = field(default_factory=list)
-    constraints: Sequence[Term] = field(default_factory=list)
+    params: Sequence[Param] = ()
+    constraints: Sequence[Term] = ()
     signature: Term = field(default_factory=Wildcard)
     version: Version | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "params", tuple(self.params))
+        object.__setattr__(self, "constraints", tuple(self.constraints))
 
     def __str__(self):
         """Convert the symbol to its string representation."""
@@ -283,16 +295,22 @@ class Import(Op):
         return self.name
 
 
-@dataclass
+@dataclass(frozen=True)
 class Node:
     """A node in a hugr graph."""
 
     operation: Op = field(default_factory=lambda: InvalidOp())
-    inputs: Sequence[str] = field(default_factory=list)
-    outputs: Sequence[str] = field(default_factory=list)
-    regions: Sequence["Region"] = field(default_factory=list)
-    meta: Sequence[Term] = field(default_factory=list)
+    inputs: Sequence[str] = ()
+    outputs: Sequence[str] = ()
+    regions: Sequence["Region"] = ()
+    meta: Sequence[Term] = ()
     signature: Term | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "inputs", tuple(self.inputs))
+        object.__setattr__(self, "outputs", tuple(self.outputs))
+        object.__setattr__(self, "regions", tuple(self.regions))
+        object.__setattr__(self, "meta", tuple(self.meta))
 
     def __str__(self) -> str:
         return rust.node_to_string(self)
@@ -309,16 +327,22 @@ class RegionKind(Enum):
         return str(self)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Region:
     """A hugr region containing an unordered collection of nodes."""
 
     kind: RegionKind = RegionKind.DATA_FLOW
-    sources: Sequence[str] = field(default_factory=list)
-    targets: Sequence[str] = field(default_factory=list)
-    children: Sequence[Node] = field(default_factory=list)
-    meta: Sequence[Term] = field(default_factory=list)
+    sources: Sequence[str] = ()
+    targets: Sequence[str] = ()
+    children: Sequence[Node] = ()
+    meta: Sequence[Term] = ()
     signature: Term | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, "sources", tuple(self.sources))
+        object.__setattr__(self, "targets", tuple(self.targets))
+        object.__setattr__(self, "children", tuple(self.children))
+        object.__setattr__(self, "meta", tuple(self.meta))
 
     def __str__(self):
         """Convert the region to its string representation."""
@@ -330,7 +354,7 @@ class Region:
         return rust.string_to_region(s)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Module:
     """A top level hugr module."""
 
@@ -346,11 +370,14 @@ class Module:
         return rust.string_to_module(s)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Package:
     """A sequence of hugr modules."""
 
     modules: Sequence[Module]
+
+    def __post_init__(self):
+        object.__setattr__(self, "modules", tuple(self.modules))
 
     def __str__(self):
         """Convert the package into its string representation."""
