@@ -79,7 +79,9 @@ jobs:
           - runner: ubuntu-latest
             target: x86_64
             manylinux: "manylinux_2_28"
-          - runner: ubuntu-latest
+          # Docker on Ubuntu 26.04 breaks networking in i686 glibc containers.
+          # See https://github.com/actions/runner-images/issues/14790.
+          - runner: ubuntu-24.04
             target: x86
             manylinux: "manylinux_2_28"
           - runner: ubuntu-latest
@@ -202,7 +204,7 @@ jobs:
         platform:
           - runner: macos-15-intel
             target: x86_64
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64
     steps:
       - uses: actions/checkout@v7

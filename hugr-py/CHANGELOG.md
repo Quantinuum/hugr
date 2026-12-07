@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.18.9](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.8...hugr-py-v0.18.9) (2026-12-03)
+
+### Features
+
+* Import floating-point literals as `FloatVal`. ([#3263](https://github.com/Quantinuum/hugr/issues/3263))
+
+### Bug Fixes
+
+* Check type argument counts in `OpDef.instantiate` and require a concrete signature when type arguments are supplied. ([#3200](https://github.com/Quantinuum/hugr/issues/3200))
+* Match Rust's serialization format for `ListVal`. ([#3250](https://github.com/Quantinuum/hugr/issues/3250))
+* Preserve operation metadata in `TrackedDfg.add`. ([#3353](https://github.com/Quantinuum/hugr/issues/3353))
+* Preserve shared CFG block outputs on model import. ([#3300](https://github.com/Quantinuum/hugr/issues/3300))
+* Render `Qubit` with its qualified name and version when requested. ([#3356](https://github.com/Quantinuum/hugr/issues/3356))
+
+### Performance Improvements
+
+* Cache const node terms in hugr-py model export ([#3346](https://github.com/Quantinuum/hugr/issues/3346)) ([1e48e05](https://github.com/Quantinuum/hugr/commit/1e48e05b28e2b70cd5039fdedc3f624bd4e9be23))
+* Resolve extensions during model import. At the same version, standard and caller-provided definitions take precedence over bundled ones. ([#3387](https://github.com/Quantinuum/hugr/issues/3387))
+* Use dense ids for parent traversal in union find ([#3386](https://github.com/Quantinuum/hugr/issues/3386)) ([9d5392e](https://github.com/Quantinuum/hugr/commit/9d5392e130036242ad1434ccfa1e0ca18401d592))
+
+### Documentation
+
+* Add examples for beginner HUGR guide ([#3305](https://github.com/Quantinuum/hugr/issues/3305)) ([9fcfd3b](https://github.com/Quantinuum/hugr/commit/9fcfd3bddd9f792a3fceaae0a3e9f1b62664f223))
+* Add informal beginner HUGR construction guide ([#3272](https://github.com/Quantinuum/hugr/issues/3272)) ([7d2024a](https://github.com/Quantinuum/hugr/commit/7d2024a5f771c6944c8d503303f2f503566e9b83))
+* Add section on representations to guides ([#3312](https://github.com/Quantinuum/hugr/issues/3312)) ([811eb23](https://github.com/Quantinuum/hugr/commit/811eb237b10273ea1eedf6a7f2ffef1606b46ff3))
+* Fix out-of-date public docstrings ([#3352](https://github.com/Quantinuum/hugr/issues/3352)) ([173da23](https://github.com/Quantinuum/hugr/commit/173da236e56fe096196639ec6a96c3b32f6b7aa5))
+
 ## [0.18.8](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.7...hugr-py-v0.18.8) (2026-10-05)
 
 
