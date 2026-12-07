@@ -620,6 +620,8 @@ fn single_node_subgraph() {
         subg.signature(&h).io(),
         Signature::new(vec![bool_t()], vec![bool_t()]).io()
     );
+    assert_eq!(subg.validate_skip_convexity(&h), Ok(()));
+    assert_eq!(subg.validate_default(&h), Ok(()));
 
     // `from_nodes` is different, is it only uses incoming and outgoing edges to
     // compute the signature. In this case, the output is disconnected, so
@@ -842,7 +844,7 @@ fn test_validate() {
 }
 
 #[test]
-fn test_validate_skip_convexity_rejects_internal_boundary_port() {
+fn test_validate_rejects_internal_boundary_ports() {
     let mut builder = DFGBuilder::new(Signature::new_endo(type_row![])).unwrap();
     let tuple = builder
         .add_dataflow_op(MakeTuple::new(type_row![]), [])
@@ -859,10 +861,22 @@ fn test_validate_skip_convexity_rejects_internal_boundary_port() {
         vec![],
         vec![tuple.node(), unpack.node()],
     );
-    assert_eq!(
-        subgraph.validate_skip_convexity(&hugr),
-        Err(InvalidSubgraphBoundary::DisconnectedBoundaryPort(unpack.node(), port.into()).into())
+    let expected =
+        Err(InvalidSubgraphBoundary::DisconnectedBoundaryPort(unpack.node(), port.into()).into());
+    assert_eq!(subgraph.validate_default(&hugr), expected);
+    assert_eq!(subgraph.validate_skip_convexity(&hugr), expected);
+
+    let port = OutgoingPort::from(0);
+    let subgraph = SiblingSubgraph::new_unchecked(
+        vec![],
+        vec![(tuple.node(), port)],
+        vec![],
+        vec![tuple.node(), unpack.node()],
     );
+    let expected =
+        Err(InvalidSubgraphBoundary::DisconnectedBoundaryPort(tuple.node(), port.into()).into());
+    assert_eq!(subgraph.validate_default(&hugr), expected);
+    assert_eq!(subgraph.validate_skip_convexity(&hugr), expected);
 }
 
 #[test]

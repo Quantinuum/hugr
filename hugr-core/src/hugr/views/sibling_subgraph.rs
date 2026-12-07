@@ -22,7 +22,7 @@ use crate::ops::dataflow::DataflowOpTrait;
 use crate::ops::handle::{ContainerHandle, DataflowOpID};
 use crate::ops::{NamedOp, OpTag, OpTrait, OpType};
 use crate::types::{PolyFuncType, Signature, Type};
-use crate::{Hugr, IncomingPort, Node, OutgoingPort, Port, SimpleReplacement};
+use crate::{Direction, Hugr, IncomingPort, Node, OutgoingPort, Port, SimpleReplacement};
 
 mod convex;
 
@@ -32,7 +32,7 @@ pub trait HugrConvexChecker<N: HugrNode> {
     fn region_parent(&self) -> N;
 
     /// Gets the nodes within the subgraph given its boundary after checking it's convex.
-    /// (This includes checking that each boundary port is linked to a node outside the subgraph.)
+    /// Boundary ports must link to nodes outside the subgraph, except for unlinked value outputs.
     ///
     /// # Panics
     ///
@@ -153,7 +153,8 @@ where
 ///
 /// The incoming boundary (resp. outgoing boundary) is given by the input (resp.
 /// output) ports of the subgraph that are linked to nodes outside of the
-/// subgraph. The signature of the subgraph is then given by the types of the
+/// subgraph. The outgoing boundary may also include unlinked value ports.
+/// The signature of the subgraph is given by the types of the
 /// incoming and outgoing boundary ports. Given a replacement with the same
 /// signature, a [`SimpleReplacement`] can be constructed to rewrite the
 /// subgraph with the replacement.
@@ -289,6 +290,7 @@ impl<N: HugrNode> SiblingSubgraph<N> {
     /// copyable and will result in the input being copied. Outgoing
     /// boundary ports are given in a list and can appear multiple times if
     /// they are copyable, in which case the output will be copied.
+    /// Unlinked value outputs may also be listed as outgoing boundary ports.
     ///
     /// # Errors
     ///
@@ -300,8 +302,8 @@ impl<N: HugrNode> SiblingSubgraph<N> {
     ///    share a common parent or have no parent,
     ///  - An [`InvalidSubgraph::EmptySubgraph`] error if the subgraph is empty,
     ///  - An [`InvalidSubgraph::InvalidBoundary`] error if a boundary port is
-    ///    invalid, i.e. if the boundary port is not in the subgraph or if none
-    ///    of the linked ports are outside of the subgraph.
+    ///    outside the subgraph, or if it has no external links and is not an
+    ///    unlinked value output.
     pub fn try_new(
         inputs: IncomingPorts<N>,
         outputs: OutgoingPorts<N>,
@@ -518,7 +520,7 @@ impl<N: HugrNode> SiblingSubgraph<N> {
 
     /// Create a subgraph containing a single node.
     ///
-    /// The subgraph signature will be given by signature of the node.
+    /// The subgraph signature matches the node's signature, including its unlinked value outputs.
     ///
     /// # Panics
     ///
@@ -581,8 +583,8 @@ impl<N: HugrNode> SiblingSubgraph<N> {
 
     /// Check the validity of the subgraph, as described in the docs of
     /// [`SiblingSubgraph::try_new`], but do not check convexity.
-    /// Every declared boundary port must link outside the subgraph. Edges that
-    /// cross the boundary within the region must be declared.
+    /// Declared boundary ports must link outside the subgraph, except for unlinked value
+    /// outputs. Edges that cross the boundary within the region must be declared.
     pub fn validate_skip_convexity(
         &self,
         hugr: &impl HugrView<Node = N>,
@@ -1295,15 +1297,21 @@ fn has_complete_boundary<N: HugrNode>(
     })
 }
 
-/// Check that every declared boundary port links to a node outside the subgraph.
+/// Check that each boundary port links outside the subgraph or is an unlinked value output.
 fn validate_boundary_connections<N: HugrNode>(
     hugr: &impl HugrView<Node = N>,
     nodes: &HashSet<N>,
     boundary: impl IntoIterator<Item = (N, Port)>,
 ) -> Result<(), InvalidSubgraphBoundary<N>> {
     if let Some((node, port)) = boundary.into_iter().find(|&(node, port)| {
-        hugr.linked_ports(node, port)
-            .all(|(other, _)| nodes.contains(&other))
+        let mut links = hugr.linked_ports(node, port);
+        match links.next() {
+            Some((other, _)) => nodes.contains(&other) && links.all(|(n, _)| nodes.contains(&n)),
+            None => {
+                port.direction() != Direction::Outgoing
+                    || hugr.get_optype(node).value_port_type(port).is_none()
+            }
+        }
     }) {
         return Err(InvalidSubgraphBoundary::DisconnectedBoundaryPort(
             node, port,
@@ -1315,7 +1323,7 @@ fn validate_boundary_connections<N: HugrNode>(
 /// Whether a subgraph is valid.
 ///
 /// Verifies that each partition of `inputs` is linked to exactly one port outside of the subgraph;
-/// that each port in `outputs` is linked to at least one port outside of the subgraph;
+/// that each port in `outputs` is linked outside the subgraph or is an unlinked value output;
 /// that there are no linked "other" ports; that `inputs` and
 /// `outputs` are accurate wrt. `nodes`.
 ///
