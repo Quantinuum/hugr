@@ -35,7 +35,10 @@ mod resolve;
 mod view;
 
 pub use parse::ParseError;
+#[cfg(feature = "pyo3")]
+pub use python::PythonExport;
 pub use resolve::ResolveError;
+pub use view::AstExport;
 
 /// A package in the hugr AST.
 ///
