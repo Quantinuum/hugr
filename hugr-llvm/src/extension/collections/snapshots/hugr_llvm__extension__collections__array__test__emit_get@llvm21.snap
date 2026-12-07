@@ -11,36 +11,50 @@ alloca_block:
 
 entry_block:                                      ; preds = %alloca_block
   %0 = mul i64 2, ptrtoint (ptr getelementptr (i64, ptr null, i32 1) to i64), !dbg !7
-  %1 = call ptr @malloc(i64 %0), !dbg !7
-  %2 = insertvalue { ptr, i64 } poison, ptr %1, 0, !dbg !7
-  %3 = insertvalue { ptr, i64 } %2, i64 0, 1, !dbg !7
-  %4 = getelementptr inbounds i64, ptr %1, i64 0, !dbg !7
-  store i64 1, ptr %4, align 4, !dbg !7
-  %5 = getelementptr inbounds i64, ptr %1, i64 1, !dbg !7
-  store i64 2, ptr %5, align 4, !dbg !7
-  %array_ptr = extractvalue { ptr, i64 } %3, 0, !dbg !8
-  %array_offset = extractvalue { ptr, i64 } %3, 1, !dbg !8
-  %6 = icmp ult i64 1, 2, !dbg !8
-  br i1 %6, label %8, label %7, !dbg !8
+  %1 = icmp ule i64 ptrtoint (ptr getelementptr ({ i1, i64 }, ptr null, i64 0, i32 1) to i64), 8, !dbg !7
+  br i1 %1, label %array_malloc, label %array_aligned_alloc, !dbg !7
 
-7:                                                ; preds = %entry_block
-  br label %13, !dbg !8
+array_malloc:                                     ; preds = %entry_block
+  %2 = call ptr @malloc(i64 %0), !dbg !7
+  br label %array_allocated, !dbg !7
 
-8:                                                ; preds = %entry_block
-  %9 = add i64 1, %array_offset, !dbg !8
-  %10 = getelementptr inbounds i64, ptr %array_ptr, i64 %9, !dbg !8
-  %11 = load i64, ptr %10, align 4, !dbg !8
-  %12 = insertvalue { i1, i64 } { i1 true, i64 poison }, i64 %11, 1, !dbg !8
-  br label %13, !dbg !8
+array_aligned_alloc:                              ; preds = %entry_block
+  %3 = call ptr @aligned_alloc(i64 ptrtoint (ptr getelementptr ({ i1, i64 }, ptr null, i64 0, i32 1) to i64), i64 %0), !dbg !7
+  br label %array_allocated, !dbg !7
 
-13:                                               ; preds = %7, %8
-  %"0.0" = phi { i1, i64 } [ %12, %8 ], [ { i1 false, i64 poison }, %7 ], !dbg !8
-  %array_ptr8 = extractvalue { ptr, i64 } %3, 0, !dbg !9
+array_allocated:                                  ; preds = %array_aligned_alloc, %array_malloc
+  %4 = phi ptr [ %2, %array_malloc ], [ %3, %array_aligned_alloc ], !dbg !7
+  %5 = insertvalue { ptr, i64 } poison, ptr %4, 0, !dbg !7
+  %6 = insertvalue { ptr, i64 } %5, i64 0, 1, !dbg !7
+  %7 = getelementptr inbounds i64, ptr %4, i64 0, !dbg !7
+  store i64 1, ptr %7, align 4, !dbg !7
+  %8 = getelementptr inbounds i64, ptr %4, i64 1, !dbg !7
+  store i64 2, ptr %8, align 4, !dbg !7
+  %array_ptr = extractvalue { ptr, i64 } %6, 0, !dbg !8
+  %array_offset = extractvalue { ptr, i64 } %6, 1, !dbg !8
+  %9 = icmp ult i64 1, 2, !dbg !8
+  br i1 %9, label %11, label %10, !dbg !8
+
+10:                                               ; preds = %array_allocated
+  br label %16, !dbg !8
+
+11:                                               ; preds = %array_allocated
+  %12 = add i64 1, %array_offset, !dbg !8
+  %13 = getelementptr inbounds i64, ptr %array_ptr, i64 %12, !dbg !8
+  %14 = load i64, ptr %13, align 4, !dbg !8
+  %15 = insertvalue { i1, i64 } { i1 true, i64 poison }, i64 %14, 1, !dbg !8
+  br label %16, !dbg !8
+
+16:                                               ; preds = %10, %11
+  %"0.0" = phi { i1, i64 } [ %15, %11 ], [ { i1 false, i64 poison }, %10 ], !dbg !8
+  %array_ptr8 = extractvalue { ptr, i64 } %6, 0, !dbg !9
   call void @free(ptr %array_ptr8), !dbg !9
   ret void
 }
 
 declare ptr @malloc(i64)
+
+declare ptr @aligned_alloc(i64, i64)
 
 declare void @free(ptr)
 

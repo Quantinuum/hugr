@@ -53,7 +53,7 @@ pub fn emit_libc_malloc<'c, H: HugrView<Node = Node>>(
 /// The size must be a multiple of the alignment.
 pub(crate) fn emit_libc_aligned_alloc<'c, H: HugrView<Node = Node>>(
     context: &mut EmitFuncContext<'c, '_, H>,
-    alignment: u32,
+    alignment: IntValue<'c>,
     size: IntValue<'c>,
 ) -> Result<PointerValue<'c>> {
     let size_ty = context.iw_context().i64_type();
@@ -61,7 +61,6 @@ pub(crate) fn emit_libc_aligned_alloc<'c, H: HugrView<Node = Node>>(
         .llvm_ptr_type()
         .fn_type(&[size_ty.into(), size_ty.into()], false);
     let aligned_alloc = context.get_extern_func("aligned_alloc", sig)?;
-    let alignment = size_ty.const_int(u64::from(alignment), false);
     let call = context
         .builder()
         .build_call(aligned_alloc, &[alignment.into(), size.into()], "")?;

@@ -30,7 +30,6 @@ use hugr_core::{HugrView, Node};
 use inkwell::IntPredicate;
 use inkwell::builder::Builder;
 use inkwell::intrinsics::Intrinsic;
-use inkwell::targets::TargetData;
 use inkwell::types::{
     BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, IntType, StructType,
 };
@@ -89,15 +88,15 @@ pub trait ArrayCodegen: Clone {
 
     /// Emit an allocation of `size` bytes with at least `alignment` bytes of alignment.
     ///
-    /// The caller supplies the element type's ABI alignment, and the size is a
-    /// multiple of that alignment. The default implementation delegates to
-    /// [`Self::emit_allocate_array`]. Override this method if that allocator's
-    /// alignment guarantee is insufficient for the element types you support.
+    /// The caller supplies the element type's ABI alignment as an LLVM `i64`,
+    /// and the size is a multiple of that alignment. The default implementation
+    /// delegates to [`Self::emit_allocate_array`]. Override this method if that
+    /// allocator's alignment guarantee is insufficient for the element types you support.
     fn emit_allocate_array_aligned<'c, H: HugrView<Node = Node>>(
         &self,
         ctx: &mut EmitFuncContext<'c, '_, H>,
         size: IntValue<'c>,
-        _alignment: u32,
+        _alignment: IntValue<'c>,
     ) -> Result<PointerValue<'c>> {
         self.emit_allocate_array(ctx, size)
     }
@@ -199,14 +198,37 @@ impl ArrayCodegen for DefaultArrayCodegen {
         &self,
         ctx: &mut EmitFuncContext<'c, '_, H>,
         size: IntValue<'c>,
-        alignment: u32,
+        alignment: IntValue<'c>,
     ) -> Result<PointerValue<'c>> {
+        let malloc_block = ctx.new_basic_block("array_malloc", None);
+        let aligned_alloc_block = ctx.new_basic_block("array_aligned_alloc", None);
+        let allocated_block = ctx.new_basic_block("array_allocated", None);
+
         // The supported 64-bit runtimes provide at least 8-byte alignment from malloc.
-        if alignment <= 8 {
-            self.emit_allocate_array(ctx, size)
-        } else {
-            emit_libc_aligned_alloc(ctx, alignment, size)
-        }
+        let use_malloc = ctx.builder().build_int_compare(
+            IntPredicate::ULE,
+            alignment,
+            alignment.get_type().const_int(8, false),
+            "",
+        )?;
+        ctx.builder()
+            .build_conditional_branch(use_malloc, malloc_block, aligned_alloc_block)?;
+
+        ctx.builder().position_at_end(malloc_block);
+        let malloc_ptr = self.emit_allocate_array(ctx, size)?;
+        ctx.builder().build_unconditional_branch(allocated_block)?;
+
+        ctx.builder().position_at_end(aligned_alloc_block);
+        let aligned_ptr = emit_libc_aligned_alloc(ctx, alignment, size)?;
+        ctx.builder().build_unconditional_branch(allocated_block)?;
+
+        ctx.builder().position_at_end(allocated_block);
+        let ptr = ctx.builder().build_phi(ctx.llvm_ptr_type(), "")?;
+        ptr.add_incoming(&[
+            (&malloc_ptr, malloc_block),
+            (&aligned_ptr, aligned_alloc_block),
+        ]);
+        Ok(ptr.as_basic_value().into_pointer_value())
     }
 }
 
@@ -374,24 +396,20 @@ pub fn decompose_array_fat_pointer<'c>(
 /// Returns a pointer and a struct: The pointer points to the first element of the
 /// array, and the struct (aka fat array pointer) contains that pointer and an offset
 /// (initialized to 0).
+/// The builder is positioned at the end of the block where the allocation result is available.
 pub fn build_array_alloc<'c, H: HugrView<Node = Node>>(
     ctx: &mut EmitFuncContext<'c, '_, H>,
     ccg: &impl ArrayCodegen,
     elem_ty: BasicTypeEnum<'c>,
     size: u64,
 ) -> Result<(PointerValue<'c>, StructValue<'c>)> {
-    let target_data = {
-        let layout = ctx.get_current_module().get_data_layout();
-        TargetData::create(layout.as_str().to_str()?)
-    };
-    let alignment = target_data.get_abi_alignment(&elem_ty);
     let usize_t = usize_ty(&ctx.typing_session());
     let length = usize_t.const_int(size, false);
     // LLVM's allocation size includes padding so each array element starts at its ABI alignment.
     let size_value = ctx
         .builder()
         .build_int_mul(length, elem_ty.size_of().unwrap(), "")?;
-    let array_ptr = ccg.emit_allocate_array_aligned(ctx, size_value, alignment)?;
+    let array_ptr = ccg.emit_allocate_array_aligned(ctx, size_value, elem_ty.get_alignment())?;
     let offset = usize_t.const_zero();
     let array_v = build_array_fat_pointer(ctx, array_ptr, offset)?;
     Ok((array_ptr, array_v))
@@ -988,7 +1006,11 @@ mod test {
         type_row,
         types::Signature,
     };
-    use inkwell::targets::TargetData;
+    use inkwell::{
+        OptimizationLevel,
+        passes::PassBuilderOptions,
+        targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetData, TargetMachine},
+    };
     use itertools::Itertools as _;
     use rstest::rstest;
 
@@ -1008,11 +1030,6 @@ mod test {
     fn alloc_overaligned_elements(mut exec_ctx: TestContext) {
         exec_ctx.add_extensions(|cge| cge.add_default_prelude_extensions());
         let emit_context = exec_ctx.get_emit_module_context();
-        // This vector has a 32-byte ABI alignment and a 64-byte preferred alignment.
-        let target_data = TargetData::create("v512:256:512");
-        emit_context
-            .module()
-            .set_data_layout(&target_data.get_data_layout());
         let i64_ty = exec_ctx.iw_context().i64_type();
         let elem_ty = exec_ctx.iw_context().i32_type().vec_type(16);
         let func = emit_context.module().add_function(
@@ -1028,14 +1045,41 @@ mod test {
         ctx.builder().build_return(Some(&addr)).unwrap();
         let (emit_context, _) = ctx.finish().unwrap();
         let (module, _) = emit_context.finish();
+
+        // Set the layout after emission. The vector has 32-byte ABI alignment
+        // and 64-byte preferred alignment under this layout.
+        let target_data = TargetData::create("v512:256:512");
+        module.set_data_layout(&target_data.get_data_layout());
         let emission = Emission::new(module);
         emission.verify().unwrap();
+
+        Target::initialize_native(&InitializationConfig::default()).unwrap();
+        let triple = TargetMachine::get_default_triple();
+        let machine = Target::from_triple(&triple)
+            .unwrap()
+            .create_target_machine(
+                &triple,
+                "generic",
+                "",
+                OptimizationLevel::Default,
+                RelocMode::Default,
+                CodeModel::Default,
+            )
+            .unwrap();
+        emission
+            .module()
+            .run_passes(
+                "instcombine,simplifycfg",
+                &machine,
+                PassBuilderOptions::create(),
+            )
+            .unwrap();
 
         let ir = emission.module().print_to_string();
         assert!(
             ir.to_str()
                 .unwrap()
-                .contains("call ptr @aligned_alloc(i64 32,")
+                .contains("call ptr @aligned_alloc(i64 32, i64 128)")
         );
         let addr = emission.jit_exec::<u64>("check_array_alloc").unwrap();
         assert_ne!(addr, 0);
