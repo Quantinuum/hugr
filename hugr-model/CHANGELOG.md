@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.2](https://github.com/Quantinuum/hugr/compare/hugr-model-v0.31.1...hugr-model-v0.31.2) - 2026-12-08
+
+### Performance
+
+- Share model terms on loading HUGR from binary format ([#3388](https://github.com/Quantinuum/hugr/pull/3388))
+
 ## [0.31.1](https://github.com/Quantinuum/hugr/compare/hugr-model-v0.31.0...hugr-model-v0.31.1) - 2026-11-23
 
 ### Documentation

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.2](https://github.com/Quantinuum/hugr/compare/hugr-llvm-v0.31.1...hugr-llvm-v0.31.2) - 2026-12-08
+
+### Bug Fixes
+
+- Honour ABI alignment of array elements ([#3384](https://github.com/Quantinuum/hugr/pull/3384))
+
 ## [0.31.1](https://github.com/Quantinuum/hugr/compare/hugr-llvm-v0.31.0...hugr-llvm-v0.31.1) - 2026-11-23
 
 ### Documentation
