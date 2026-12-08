@@ -2,7 +2,7 @@ use anyhow::Result;
 use hugr_core::{HugrView, Node};
 use inkwell::{
     AddressSpace,
-    values::{BasicMetadataValueEnum, BasicValueEnum},
+    values::{BasicMetadataValueEnum, BasicValueEnum, IntValue, PointerValue},
 };
 
 use crate::emit::func::EmitFuncContext;
@@ -46,6 +46,28 @@ pub fn emit_libc_malloc<'c, H: HugrView<Node = Node>>(
         .try_as_basic_value()
         .unwrap_basic();
     Ok(res)
+}
+
+/// Emits a call to libc's `aligned_alloc(alignment, size)`.
+///
+/// The size must be a multiple of the alignment.
+pub(crate) fn emit_libc_aligned_alloc<'c, H: HugrView<Node = Node>>(
+    context: &mut EmitFuncContext<'c, '_, H>,
+    alignment: IntValue<'c>,
+    size: IntValue<'c>,
+) -> Result<PointerValue<'c>> {
+    let size_ty = context.iw_context().i64_type();
+    let sig = context
+        .llvm_ptr_type()
+        .fn_type(&[size_ty.into(), size_ty.into()], false);
+    let aligned_alloc = context.get_extern_func("aligned_alloc", sig)?;
+    let call = context
+        .builder()
+        .build_call(aligned_alloc, &[alignment.into(), size.into()], "")?;
+    Ok(call
+        .try_as_basic_value()
+        .unwrap_basic()
+        .into_pointer_value())
 }
 
 /// Emits a call to the libc `void free(void* ptr)` function.

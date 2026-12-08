@@ -11,30 +11,56 @@ alloca_block:
 
 entry_block:                                      ; preds = %alloca_block
   %0 = mul i64 2, ptrtoint (ptr getelementptr (i64, ptr null, i32 1) to i64), !dbg !7
-  %1 = call ptr @malloc(i64 %0), !dbg !7
-  %2 = insertvalue { ptr, i64 } poison, ptr %1, 0, !dbg !7
-  %3 = insertvalue { ptr, i64 } %2, i64 0, 1, !dbg !7
-  %4 = getelementptr inbounds i64, ptr %1, i64 0, !dbg !7
-  store i64 1, ptr %4, align 4, !dbg !7
-  %5 = getelementptr inbounds i64, ptr %1, i64 1, !dbg !7
-  store i64 2, ptr %5, align 4, !dbg !7
-  %array_ptr = extractvalue { ptr, i64 } %3, 0, !dbg !8
-  %array_offset = extractvalue { ptr, i64 } %3, 1, !dbg !8
-  %6 = mul i64 2, ptrtoint (ptr getelementptr (i64, ptr null, i32 1) to i64), !dbg !8
-  %7 = call ptr @malloc(i64 %6), !dbg !8
-  %8 = insertvalue { ptr, i64 } poison, ptr %7, 0, !dbg !8
-  %9 = insertvalue { ptr, i64 } %8, i64 0, 1, !dbg !8
-  %10 = getelementptr inbounds i64, ptr %array_ptr, i64 %array_offset, !dbg !8
-  %11 = mul i64 2, ptrtoint (ptr getelementptr (i64, ptr null, i32 1) to i64), !dbg !8
-  call void @llvm.memcpy.p0.p0.i64(ptr %7, ptr %10, i64 %11, i1 false), !dbg !8
-  %array_ptr5 = extractvalue { ptr, i64 } %9, 0, !dbg !9
-  call void @free(ptr %array_ptr5), !dbg !9
-  %array_ptr7 = extractvalue { ptr, i64 } %3, 0, !dbg !10
-  call void @free(ptr %array_ptr7), !dbg !10
+  %1 = icmp ule i64 ptrtoint (ptr getelementptr ({ i1, i64 }, ptr null, i64 0, i32 1) to i64), 8, !dbg !7
+  br i1 %1, label %array_malloc, label %array_aligned_alloc, !dbg !7
+
+array_malloc:                                     ; preds = %entry_block
+  %2 = call ptr @malloc(i64 %0), !dbg !7
+  br label %array_allocated, !dbg !7
+
+array_aligned_alloc:                              ; preds = %entry_block
+  %3 = call ptr @aligned_alloc(i64 ptrtoint (ptr getelementptr ({ i1, i64 }, ptr null, i64 0, i32 1) to i64), i64 %0), !dbg !7
+  br label %array_allocated, !dbg !7
+
+array_allocated:                                  ; preds = %array_aligned_alloc, %array_malloc
+  %4 = phi ptr [ %2, %array_malloc ], [ %3, %array_aligned_alloc ], !dbg !7
+  %5 = insertvalue { ptr, i64 } poison, ptr %4, 0, !dbg !7
+  %6 = insertvalue { ptr, i64 } %5, i64 0, 1, !dbg !7
+  %7 = getelementptr inbounds i64, ptr %4, i64 0, !dbg !7
+  store i64 1, ptr %7, align 4, !dbg !7
+  %8 = getelementptr inbounds i64, ptr %4, i64 1, !dbg !7
+  store i64 2, ptr %8, align 4, !dbg !7
+  %array_ptr = extractvalue { ptr, i64 } %6, 0, !dbg !8
+  %array_offset = extractvalue { ptr, i64 } %6, 1, !dbg !8
+  %9 = mul i64 2, ptrtoint (ptr getelementptr (i64, ptr null, i32 1) to i64), !dbg !8
+  %10 = icmp ule i64 ptrtoint (ptr getelementptr ({ i1, i64 }, ptr null, i64 0, i32 1) to i64), 8, !dbg !8
+  br i1 %10, label %array_malloc4, label %array_aligned_alloc5, !dbg !8
+
+array_malloc4:                                    ; preds = %array_allocated
+  %11 = call ptr @malloc(i64 %9), !dbg !8
+  br label %array_allocated6, !dbg !8
+
+array_aligned_alloc5:                             ; preds = %array_allocated
+  %12 = call ptr @aligned_alloc(i64 ptrtoint (ptr getelementptr ({ i1, i64 }, ptr null, i64 0, i32 1) to i64), i64 %9), !dbg !8
+  br label %array_allocated6, !dbg !8
+
+array_allocated6:                                 ; preds = %array_aligned_alloc5, %array_malloc4
+  %13 = phi ptr [ %11, %array_malloc4 ], [ %12, %array_aligned_alloc5 ], !dbg !8
+  %14 = insertvalue { ptr, i64 } poison, ptr %13, 0, !dbg !8
+  %15 = insertvalue { ptr, i64 } %14, i64 0, 1, !dbg !8
+  %16 = getelementptr inbounds i64, ptr %array_ptr, i64 %array_offset, !dbg !8
+  %17 = mul i64 2, ptrtoint (ptr getelementptr (i64, ptr null, i32 1) to i64), !dbg !8
+  call void @llvm.memcpy.p0.p0.i64(ptr %13, ptr %16, i64 %17, i1 false), !dbg !8
+  %array_ptr8 = extractvalue { ptr, i64 } %15, 0, !dbg !9
+  call void @free(ptr %array_ptr8), !dbg !9
+  %array_ptr10 = extractvalue { ptr, i64 } %6, 0, !dbg !10
+  call void @free(ptr %array_ptr10), !dbg !10
   ret void
 }
 
 declare ptr @malloc(i64)
+
+declare ptr @aligned_alloc(i64, i64)
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
 declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #0
