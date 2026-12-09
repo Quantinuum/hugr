@@ -302,7 +302,7 @@ class ListParam(TypeParam):
 
     def to_model(self) -> model.Term:
         item_type = self.param.to_model()
-        return model.Apply("core.list", [item_type])
+        return model.Apply("core.list", (item_type,))
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
@@ -324,7 +324,7 @@ class TupleParam(TypeParam):
 
     def to_model(self) -> model.Term:
         item_types = model.List([param.to_model() for param in self.params])
-        return model.Apply("core.tuple", [item_types])
+        return model.Apply("core.tuple", (item_types,))
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
@@ -351,7 +351,7 @@ class ConstParam(TypeParam):
 
     def to_model(self) -> model.Term:
         ty = cast(model.Term, self.ty.to_model())
-        return model.Apply("core.const", [ty])
+        return model.Apply("core.const", (ty,))
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
@@ -820,7 +820,7 @@ class Sum(Type):
         variants = model.List(
             [model.List([typ.to_model() for typ in row]) for row in self.variant_rows]
         )
-        return model.Apply("core.adt", [variants])
+        return model.Apply("core.adt", (variants,))
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
@@ -1066,7 +1066,7 @@ class FunctionType(Type):
     def to_model(self) -> model.Term:
         inputs = model.List([input.to_model() for input in self.input])
         outputs = model.List([output.to_model() for output in self.output])
-        return model.Apply("core.fn", [inputs, outputs])
+        return model.Apply("core.fn", (inputs, outputs))
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
@@ -1337,7 +1337,7 @@ class _QubitDef(Type):
         return "Qubit"
 
     def to_model(self) -> model.Term:
-        return model.Apply("prelude.qubit", [])
+        return model.Apply("prelude.qubit")
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
