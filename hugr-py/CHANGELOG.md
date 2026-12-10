@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.10](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.9...hugr-py-v0.18.10) (2026-12-10)
+
+
+### Performance Improvements
+
+* Share model terms on loading HUGR from binary format ([#3388](https://github.com/Quantinuum/hugr/issues/3388)) ([f9a31c1](https://github.com/Quantinuum/hugr/commit/f9a31c1876cf97502074389a6b9069e4684fb46a))
+
 ## [0.18.9](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.8...hugr-py-v0.18.9) (2026-12-03)
 
 ### Features

@@ -410,7 +410,7 @@ wheels = [
 
 [[package]]
 name = "hugr"
-version = "0.18.9"
+version = "0.18.10"
 source = { editable = "hugr-py" }
 dependencies = [
     { name = "graphviz" },
