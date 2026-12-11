@@ -47,12 +47,11 @@ fn emit_float_op<'c, H: HugrView<Node = Node>>(
     args: EmitOpArgs<'c, '_, ExtensionOp, H>,
     op: FloatOps,
 ) -> Result<()> {
-    // We emit the float comparison variants where NaN is an absorbing value.
-    // Any comparison with NaN is always false.
+    // Match WebAssembly: comparisons with NaN are false, except for inequality.
     #[allow(clippy::wildcard_in_or_patterns)]
     match op {
         FloatOps::feq => emit_fcmp(context, args, inkwell::FloatPredicate::OEQ),
-        FloatOps::fne => emit_fcmp(context, args, inkwell::FloatPredicate::ONE),
+        FloatOps::fne => emit_fcmp(context, args, inkwell::FloatPredicate::UNE),
         FloatOps::flt => emit_fcmp(context, args, inkwell::FloatPredicate::OLT),
         FloatOps::fgt => emit_fcmp(context, args, inkwell::FloatPredicate::OGT),
         FloatOps::fle => emit_fcmp(context, args, inkwell::FloatPredicate::OLE),
@@ -173,9 +172,11 @@ mod test {
     use hugr_core::Hugr;
     use hugr_core::builder::DataflowHugr;
     use hugr_core::extension::SignatureFunc;
+    use hugr_core::extension::prelude::bool_t;
     use hugr_core::extension::simple_op::MakeOpDef;
     use hugr_core::std_extensions::STD_REG;
     use hugr_core::std_extensions::arithmetic::float_ops::FloatOps;
+    use hugr_core::std_extensions::arithmetic::{conversions, int_types::ConstInt};
     use hugr_core::types::TypeRow;
     use hugr_core::{
         builder::Dataflow,
@@ -246,6 +247,44 @@ mod test {
         let mut hugr = test_float_op(op);
         llvm_ctx.add_extensions(add_float_extensions);
         check_emission!(name, hugr, llvm_ctx);
+    }
+
+    #[rstest]
+    #[case::nan_lhs(f64::NAN, 1.0, true)]
+    #[case::nan_rhs(1.0, f64::NAN, true)]
+    #[case::nan_both(f64::NAN, f64::NAN, true)]
+    #[case::signaling_nan_lhs(f64::from_bits(0x7ff0_0000_0000_0001), 1.0, true)]
+    #[case::signaling_nan_rhs(1.0, f64::from_bits(0x7ff0_0000_0000_0001), true)]
+    #[case::signed_zeros(-0.0, 0.0, false)]
+    fn fne_special_values(
+        mut exec_ctx: TestContext,
+        #[case] lhs: f64,
+        #[case] rhs: f64,
+        #[case] expected: bool,
+    ) {
+        let hugr = SimpleHugrConfig::new()
+            .with_outs([bool_t()])
+            .with_extensions(STD_REG.to_owned())
+            .finish(|mut builder| {
+                // Non-finite floats cannot be represented by ConstF64.
+                let inputs = [lhs, rhs].map(|f| {
+                    let bits = builder.add_load_value(ConstInt::new_u(6, f.to_bits()).unwrap());
+                    let cast = conversions::EXTENSION
+                        .instantiate_extension_op("bytecast_int64_to_float64", [])
+                        .unwrap();
+                    builder.add_dataflow_op(cast, [bits]).unwrap().out_wire(0)
+                });
+                let result = builder.add_dataflow_op(FloatOps::fne, inputs).unwrap();
+                builder.finish_hugr_with_outputs(result.outputs()).unwrap()
+            });
+        exec_ctx.add_extensions(|builder| {
+            builder
+                .add_float_extensions()
+                .add_conversion_extensions()
+                .add_default_int_extensions()
+                .add_default_prelude_extensions()
+        });
+        assert_eq!(expected, exec_ctx.exec_hugr::<bool>(hugr, "main"));
     }
 
     #[rstest]
