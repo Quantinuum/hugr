@@ -10,7 +10,7 @@ alloca_block:
   br label %entry_block
 
 entry_block:                                      ; preds = %alloca_block
-  %2 = fcmp one double %0, %1, !dbg !9
+  %2 = fcmp une double %0, %1, !dbg !9
   %3 = select i1 %2, i1 true, i1 false, !dbg !9
   ret i1 %3
 }
