@@ -134,6 +134,24 @@ pub enum HUGRSerializationError {
         /// The node that has the port without offset.
         node: Node,
     },
+    /// An edge endpoint refers to a port the node's operation does not have.
+    #[error("The edge endpoint {node} has no {dir:?} port at offset {offset}.")]
+    UnknownEdgePort {
+        /// The node that has the missing port.
+        node: Node,
+        /// The direction of the missing port.
+        dir: Direction,
+        /// The offset of the missing port.
+        offset: usize,
+    },
+    /// A `Tag` operation selects a variant that its sum type does not have.
+    #[error("The Tag operation has tag {tag}, but only {num_variants} variants.")]
+    InvalidTag {
+        /// The selected variant.
+        tag: usize,
+        /// The number of variants of the sum type.
+        num_variants: usize,
+    },
     /// First node in node list must be the HUGR root.
     #[error("The first node in the node list has parent {0}, should be itself (index 0)")]
     FirstNodeNotRoot(Node),
@@ -271,7 +289,22 @@ impl TryFrom<SerHugrLatest> for Hugr {
             |node: Node| -> Node { portgraph::NodeIndex::new(node.index() + padding_nodes).into() };
 
         for node_ser in nodes {
-            hugr.add_node_with_parent(hugr_node(node_ser.parent), node_ser.op);
+            // `Tag::signature` panics on an out-of-range tag, which would happen as soon as the
+            // node's ports are created.
+            if let OpType::Tag(tag) = &node_ser.op
+                && tag.tag >= tag.variants.len()
+            {
+                return Err(HUGRSerializationError::InvalidTag {
+                    tag: tag.tag,
+                    num_variants: tag.variants.len(),
+                });
+            }
+            // Not `add_node_with_parent`, which panics if the hierarchy is cyclic.
+            let node = hugr.add_node(node_ser.op);
+            hugr.hierarchy.push_child(
+                node.into_portgraph(),
+                hugr_node(node_ser.parent).into_portgraph(),
+            )?;
         }
 
         if let Some(entrypoint) = entrypoint {
@@ -313,6 +346,21 @@ impl TryFrom<SerHugrLatest> for Hugr {
             let src_port = unwrap_offset(src, from_offset, Direction::Outgoing, &hugr)?;
             let dst_port = unwrap_offset(dst, to_offset, Direction::Incoming, &hugr)?;
 
+            for (node, dir, offset) in [
+                (src, Direction::Outgoing, src_port),
+                (dst, Direction::Incoming, dst_port),
+            ] {
+                if hugr
+                    .graph
+                    .port_index(
+                        node.into_portgraph(),
+                        portgraph::PortOffset::new(dir, offset),
+                    )
+                    .is_none()
+                {
+                    return Err(HUGRSerializationError::UnknownEdgePort { node, dir, offset });
+                }
+            }
             hugr.connect(src, src_port, dst, dst_port);
         }
 
