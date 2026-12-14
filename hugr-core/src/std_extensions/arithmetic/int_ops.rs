@@ -348,7 +348,6 @@ fn sum_ty_with_err(t: Type) -> Type {
 
 #[cfg(test)]
 mod test {
-    use rstest::rstest;
 
     use crate::{
         ops::dataflow::DataflowOpTrait, std_extensions::arithmetic::int_types::int_type,
