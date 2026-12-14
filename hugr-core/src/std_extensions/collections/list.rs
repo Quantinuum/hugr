@@ -389,17 +389,13 @@ impl ListOpInst {
 #[cfg(test)]
 mod test {
     use rstest::rstest;
-    use strum::IntoEnumIterator;
 
-    use crate::extension::prelude::{
-        ConstUsize, const_fail_tuple, const_none, const_ok_tuple, const_some_tuple, qb_t, usize_t,
-    };
+    use crate::extension::prelude::{ConstUsize, qb_t, usize_t};
     use crate::ops::OpTrait;
     use crate::ops::constant::CustomSerialized;
     use crate::std_extensions::arithmetic::float_types::{ConstF64, float64_type};
-    use crate::type_row;
+
     use crate::types::TypeRow;
-    use crate::{IncomingPort, PortIndex};
 
     use super::*;
 

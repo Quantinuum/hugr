@@ -1,13 +1,13 @@
 use std::str::FromStr;
 use std::sync::{Arc, Weak};
 
+use crate::extension::ExtensionId;
 use crate::extension::OpDef;
 use crate::extension::SignatureFunc;
 use crate::extension::prelude::usize_custom_t;
 use crate::extension::simple_op::{
     HasConcrete, HasDef, MakeExtensionOp, MakeOpDef, MakeRegisteredOp, OpLoadError,
 };
-use crate::extension::{ConstFold, ExtensionId};
 use crate::ops::ExtensionOp;
 use crate::ops::OpName;
 use crate::type_row;
@@ -23,7 +23,7 @@ use crate::Extension;
 use crate::types::type_param::TypeArg;
 
 use super::PRELUDE;
-use super::{ConstUsize, PRELUDE_ID};
+use super::PRELUDE_ID;
 use crate::types::type_param::TypeParam;
 
 /// Name of the operation for loading generic `BoundedNat` parameters.
@@ -138,10 +138,10 @@ impl HasConcrete for LoadNatDef {
 #[cfg(test)]
 mod tests {
     use crate::{
-        HugrView, OutgoingPort,
+        HugrView,
         builder::{DFGBuilder, Dataflow, DataflowHugr, inout_sig},
-        extension::prelude::{ConstUsize, usize_t},
-        ops::{OpType, constant},
+        extension::prelude::usize_t,
+        ops::OpType,
         type_row,
         types::Term,
     };

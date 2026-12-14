@@ -5,13 +5,10 @@ use std::sync::{Arc, LazyLock, Weak};
 
 use itertools::Itertools;
 
-use crate::extension::const_fold::fold_out_row;
 use crate::extension::simple_op::{
     MakeExtensionOp, MakeOpDef, MakeRegisteredOp, OpLoadError, try_from_name,
 };
-use crate::extension::{
-    ConstFold, ExtensionId, OpDef, SignatureError, SignatureFunc, TypeDefBound,
-};
+use crate::extension::{ExtensionId, OpDef, SignatureError, SignatureFunc, TypeDefBound};
 use crate::ops::OpName;
 use crate::ops::constant::{CustomCheckFailure, CustomConst, ValueName};
 use crate::ops::{NamedOp, Value};
@@ -20,7 +17,6 @@ use crate::types::{
     CustomType, FuncValueType, PolyFuncType, PolyFuncTypeRV, Signature, SumType, Term, Type,
     TypeBound, TypeName, TypeRow, TypeRowRV,
 };
-use crate::utils::sorted_consts;
 use crate::{Extension, type_row};
 
 use strum::{EnumIter, EnumString, IntoStaticStr};

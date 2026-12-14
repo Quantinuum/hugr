@@ -4,20 +4,16 @@ use std::sync::{Arc, LazyLock, Weak};
 
 use strum::{EnumIter, EnumString, IntoStaticStr};
 
-use crate::extension::{ConstFold, ConstFoldResult};
+use crate::ops::OpName;
 use crate::ops::constant::ValueName;
-use crate::ops::{OpName, Value};
 use crate::types::Signature;
 use crate::{
-    Extension, IncomingPort,
+    Extension,
     extension::{
         ExtensionId, OpDef, SignatureFunc,
         prelude::bool_t,
         simple_op::{MakeOpDef, MakeRegisteredOp, OpLoadError, try_from_name},
     },
-    ops,
-    types::type_param::TypeArg,
-    utils::sorted_consts,
 };
 /// Name of extension false value.
 pub const FALSE_NAME: ValueName = ValueName::new_inline("FALSE");
@@ -108,10 +104,8 @@ pub(crate) mod test {
     use crate::{
         Extension,
         extension::simple_op::{MakeOpDef, MakeRegisteredOp},
-        ops::Value,
     };
 
-    use rstest::rstest;
     use strum::IntoEnumIterator;
 
     #[test]

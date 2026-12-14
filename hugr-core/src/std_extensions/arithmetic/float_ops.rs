@@ -5,12 +5,12 @@ use std::sync::{Arc, LazyLock, Weak};
 use strum::{EnumIter, EnumString, IntoStaticStr};
 
 use super::float_types::float64_type;
-use crate::{Extension, ops::OpName, types::Signature};
 use crate::extension::{
-        ExtensionId, OpDef, SignatureFunc,
-        prelude::{bool_t, string_type},
-        simple_op::{MakeOpDef, MakeRegisteredOp, OpLoadError},
-    };
+    ExtensionId, OpDef, SignatureFunc,
+    prelude::{bool_t, string_type},
+    simple_op::{MakeOpDef, MakeRegisteredOp, OpLoadError},
+};
+use crate::{Extension, ops::OpName, types::Signature};
 
 /// The extension identifier.
 pub const EXTENSION_ID: ExtensionId = ExtensionId::new_unchecked("arithmetic.float");
@@ -126,13 +126,6 @@ impl MakeRegisteredOp for FloatOps {
 
 #[cfg(test)]
 mod test {
-    use crate::IncomingPort;
-    use crate::ops::Value;
-    use crate::ops::constant::CustomSerialized;
-    use crate::ops::{OpTrait, OpType};
-    use cgmath::AbsDiffEq;
-    use rstest::rstest;
-    use strum::IntoEnumIterator;
 
     use super::*;
 

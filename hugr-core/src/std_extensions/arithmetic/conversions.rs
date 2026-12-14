@@ -203,14 +203,6 @@ impl HasDef for ConvertOpType {
 
 #[cfg(test)]
 mod test {
-    use rstest::rstest;
-    use strum::IntoEnumIterator;
-
-    use crate::IncomingPort;
-    use crate::extension::prelude::ConstUsize;
-    use crate::ops::constant::CustomSerialized;
-    use crate::ops::{OpTrait, OpType, Value};
-    use crate::std_extensions::arithmetic::int_types::ConstInt;
 
     use super::*;
 
