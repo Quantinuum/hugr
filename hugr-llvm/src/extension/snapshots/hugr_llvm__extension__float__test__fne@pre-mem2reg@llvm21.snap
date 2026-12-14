@@ -18,7 +18,7 @@ entry_block:                                      ; preds = %alloca_block
   store double %1, ptr %"2_1", align 8
   %"2_01" = load double, ptr %"2_0", align 8
   %"2_12" = load double, ptr %"2_1", align 8
-  %2 = fcmp one double %"2_01", %"2_12", !dbg !9
+  %2 = fcmp une double %"2_01", %"2_12", !dbg !9
   %3 = select i1 %2, i1 true, i1 false, !dbg !9
   store i1 %3, ptr %"4_0", align 1, !dbg !9
   %"4_03" = load i1, ptr %"4_0", align 1
