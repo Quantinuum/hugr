@@ -41,25 +41,6 @@ impl FromStr for LoadNatDef {
     }
 }
 
-impl ConstFold for LoadNatDef {
-    fn fold(
-        &self,
-        type_args: &[TypeArg],
-        _consts: &[(crate::IncomingPort, crate::ops::Value)],
-    ) -> crate::extension::ConstFoldResult {
-        let [arg] = type_args else {
-            return None;
-        };
-        let nat = arg.as_nat();
-        if let Some(n) = nat {
-            let n_const = ConstUsize::new(n);
-            Some(vec![(0.into(), n_const.into())])
-        } else {
-            None
-        }
-    }
-}
-
 impl MakeOpDef for LoadNatDef {
     fn opdef_id(&self) -> OpName {
         LOAD_NAT_OP_ID.clone()
@@ -88,10 +69,6 @@ impl MakeOpDef for LoadNatDef {
 
     fn description(&self) -> String {
         "Loads a generic bounded nat parameter into a usize runtime value.".into()
-    }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        def.set_constant_folder(*self);
     }
 }
 
@@ -190,23 +167,6 @@ mod tests {
             if !node_optype.is_input() && !node_optype.is_output() {
                 assert_eq!(node_optype, &exp_optype);
             }
-        }
-    }
-
-    #[test]
-    fn test_load_nat_fold() {
-        let arg = Term::from(5u64);
-        let op = LoadNat::new(arg);
-
-        let optype: OpType = op.into();
-
-        if let OpType::ExtensionOp(ext_op) = optype {
-            let result = ext_op.constant_fold(&[]);
-            let exp_port: OutgoingPort = 0.into();
-            let exp_val: constant::Value = ConstUsize::new(5).into();
-            assert_eq!(result, Some(vec![(exp_port, exp_val)]));
-        } else {
-            panic!()
         }
     }
 }
