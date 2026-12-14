@@ -1,7 +1,6 @@
 """Immutable HUGR model data structures.
 
-Sequence arguments are normalized to tuples on construction; exact tuples are
-retained as-is. Decoded models may safely share repeated terms.
+Sequence arguments are normalized to tuples on construction.
 Use :func:`dataclasses.replace` to construct modified models.
 """
 

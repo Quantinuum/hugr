@@ -207,7 +207,9 @@ class ModelExport:
                 input_types: Sequence[model.SeqPart] = [
                     type.to_model() for type in op.instantiation.input
                 ]
-                output_types = [type.to_model() for type in op.instantiation.output]
+                output_types: Sequence[model.SeqPart] = [
+                    type.to_model() for type in op.instantiation.output
+                ]
                 signature = op.instantiation.to_model()
                 func_args = cast(
                     list[model.Term], [type.to_model() for type in op.type_args]
