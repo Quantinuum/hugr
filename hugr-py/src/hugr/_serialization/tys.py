@@ -20,6 +20,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 from pydantic_extra_types.semantic_version import SemanticVersion
 
+from hugr.std import prelude
 from hugr.utils import deser_it
 
 if TYPE_CHECKING:
@@ -365,8 +366,8 @@ class USize(BaseType):
 
     t: Literal["I"] = "I"
 
-    def deserialize(self) -> tys.USize:
-        return tys.USize()
+    def deserialize(self) -> prelude.USize:
+        return prelude.USize()
 
 
 class FunctionType(BaseType):

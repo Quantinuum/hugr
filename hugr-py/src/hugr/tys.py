@@ -939,38 +939,6 @@ class RowVariable(Type):
 
 
 @dataclass(frozen=True)
-class USize(Type):
-    """The Prelude unsigned size type."""
-
-    def _to_serial(self) -> stys.USize:
-        return stys.USize()
-
-    def type_bound(self) -> TypeBound:
-        return TypeBound.Copyable
-
-    def render(
-        self, *, extension_version: bool = False, qualified_name: bool = False
-    ) -> str:
-        """Render this unsigned-size type."""
-        return repr(self)
-
-    def __repr__(self) -> str:
-        return "USize"
-
-    def to_model(self) -> model.Term:
-        return model.Apply("prelude.usize")
-
-    def _resolve_used_extensions(
-        self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> Type:
-        from hugr.std.prelude import PRELUDE_EXTENSION
-
-        resolver.register(PRELUDE_EXTENSION)
-
-        return self
-
-
-@dataclass(frozen=True)
 class Alias(Type):
     """Type alias."""
 
