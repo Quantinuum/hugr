@@ -287,9 +287,9 @@ class SymbolVersions:
 class ModelImport:
     """Import a Hugr, resolving references during construction if given a registry.
 
-    Term conversions are cached by identity until the variable bindings change.
-    Cached templates stay private: returned types and arguments copy mutable
-    children, but retain references to registered extension definitions.
+    Term conversions are cached by term object identity until generic parameter bindings
+    change (at which point the cache is reset) to avoid confusion when mapping the same
+    type argument to different positions in different function calls.
     """
 
     local_vars: dict[str, "LocalVarData"]
