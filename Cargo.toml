@@ -28,7 +28,7 @@ unexpected_cfgs = { level = "warn", check-cfg = [
     # Set by codecov
     'cfg(coverage,coverage_nightly)',
 ] }
-
+renamed_and_removed_lints = "warn"
 missing_docs = "warn"
 
 [workspace.lints.clippy]
@@ -37,7 +37,7 @@ missing_docs = "warn"
 debug_assert_with_mut_call = "warn"
 too_long_first_doc_paragraph = "warn"
 iter_over_hash_type = "warn"
-renamed_and_removed_lints = "warn"
+
 
 [workspace.dependencies]
 anyhow = "1.0.101"
