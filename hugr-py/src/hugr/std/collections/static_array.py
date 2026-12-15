@@ -15,19 +15,18 @@ if TYPE_CHECKING:
 EXTENSION = _load_extension("collections.static_array")
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False)
 class StaticArray(tys.ExtType):
     """Fixed size immutable array of `ty` elements."""
 
     def __init__(self, ty: tys.Type) -> None:
-        self.type_def = EXTENSION.types["static_array"]
         if (
             tys.TypeBound.join(ty.type_bound(), tys.TypeBound.Copyable)
             != tys.TypeBound.Copyable
         ):
             msg = "Static array elements must be copyable"
             raise ValueError(msg)
-        self.args = [tys.TypeTypeArg(ty)]
+        super().__init__(EXTENSION.types["static_array"], (tys.TypeTypeArg(ty),))
 
     @property
     def ty(self) -> tys.Type:
@@ -38,22 +37,6 @@ class StaticArray(tys.ExtType):
 
     def type_bound(self) -> tys.TypeBound:
         return self.ty.type_bound()
-
-    def _resolve_used_extensions(
-        self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> StaticArray:
-        ext_type = super()._resolve_used_extensions(resolver, registry)
-
-        assert isinstance(
-            ext_type, tys.ExtType
-        ), "HUGR internal error, expected resolved type to be extension type."
-        assert (
-            ext_type.type_def == EXTENSION.types["static_array"]
-        ), "HUGR internal error, expected resolved type to be static array."
-
-        static_array = StaticArray(tys.Unit)
-        static_array.args = ext_type.args
-        return static_array
 
 
 @dataclass

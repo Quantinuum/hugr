@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 EXTENSION = _load_extension("collections.array")
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False)
 class Array(tys.ExtType):
     """Fixed `size` array of `ty` elements."""
 
@@ -36,8 +36,7 @@ class Array(tys.ExtType):
 
         ty_arg = tys.TypeTypeArg(ty)
 
-        self.type_def = EXTENSION.types["array"]
-        self.args = [size, ty_arg]
+        super().__init__(EXTENSION.types["array"], (size, ty_arg))
 
     @property
     def ty(self) -> tys.Type:
@@ -58,22 +57,6 @@ class Array(tys.ExtType):
 
     def type_bound(self) -> tys.TypeBound:
         return tys.TypeBound.Linear
-
-    def _resolve_used_extensions(
-        self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> Array:
-        ext_type = super()._resolve_used_extensions(resolver, registry)
-
-        assert isinstance(
-            ext_type, tys.ExtType
-        ), "HUGR internal error, expected resolved type to be extension type."
-        assert (
-            ext_type.type_def == EXTENSION.types["array"]
-        ), "HUGR internal error, expected resolved type to be array."
-
-        array = Array(tys.Unit, 0)
-        array.args = ext_type.args
-        return array
 
 
 @dataclass

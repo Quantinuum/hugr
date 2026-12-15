@@ -85,9 +85,9 @@ class FuncDefn(BaseOp):
         poly_func = self.signature.deserialize()
         return ops.FuncDefn(
             self.name,
-            params=poly_func.params,
-            inputs=poly_func.body.input,
-            _outputs=poly_func.body.output,
+            params=list(poly_func.params),
+            inputs=list(poly_func.body.input),
+            _outputs=list(poly_func.body.output),
             visibility=self.visibility,
         )
 
@@ -392,7 +392,7 @@ class DFG(DataflowOp):
 
     def deserialize(self) -> ops.DFG:
         sig = self.signature.deserialize()
-        return ops.DFG(sig.input, sig.output)
+        return ops.DFG(list(sig.input), list(sig.output))
 
 
 # ------------------------------------------------
@@ -446,7 +446,7 @@ class Case(BaseOp):
 
     def deserialize(self) -> ops.Case:
         sig = self.signature.deserialize()
-        return ops.Case(inputs=sig.input, _outputs=sig.output)
+        return ops.Case(inputs=list(sig.input), _outputs=list(sig.output))
 
 
 class TailLoop(DataflowOp):
@@ -488,7 +488,7 @@ class CFG(DataflowOp):
 
     def deserialize(self) -> ops.CFG:
         sig = self.signature.deserialize()
-        return ops.CFG(inputs=sig.input, _outputs=sig.output)
+        return ops.CFG(inputs=list(sig.input), _outputs=list(sig.output))
 
 
 ControlFlowOp = Conditional | TailLoop | CFG
