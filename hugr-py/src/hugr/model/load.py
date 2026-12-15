@@ -186,8 +186,20 @@ def _collect_meta_order_keys(node: model.Node) -> list[int]:
 # built-in symbols (e.g. `core.fn`).
 SymbolName = str
 
-# One bucket per link name within a module child, regardless of endpoint direction.
-_LinkPorts = defaultdict[str, list[InPort | OutPort]]
+
+class _LinkPorts:
+    _links: defaultdict[str, list[InPort | OutPort]]
+
+    def __init__(self):
+        self._links = defaultdict(list)
+
+    def __getitem__(self, item: str):
+        return self._links[item]
+
+    def drain(self) -> dict[str, list[InPort | OutPort]]:
+        links = self._links
+        self._links = defaultdict(list)
+        return links
 
 
 class SymbolVersions:
@@ -270,7 +282,7 @@ class ModelImport:
         self.module = module
         self.symbols = {}
         self.hugr = Hugr()
-        self._linked_ports = defaultdict(list)
+        self._linked_ports = _LinkPorts()
         self.static_edges = []
         self.fn_nodes = {}
         self.fn_calls = []
@@ -291,14 +303,10 @@ class ModelImport:
 
     def import_module(self) -> Hugr:
         """Construct the graph, resolving extensions if a registry was supplied."""
-        link_scopes: list[tuple[int, _LinkPorts]] = []
+        link_scopes: list[tuple[int, dict[str, list[InPort | OutPort]]]] = []
         for i, node in enumerate(self.module.root.children):
             self.import_node_in_module(node)
-            if self._linked_ports:
-                link_scopes.append((i, self._linked_ports))
-                self._linked_ports = defaultdict(list)
-        # Preserve insertion order: all explicit links follow the links added
-        # while constructing nodes (such as order links).
+            link_scopes.append((i, self._linked_ports.drain()))
         for scope, linked_ports in link_scopes:
             self.link_ports(scope, linked_ports)
         self.link_static_ports()
@@ -436,7 +444,9 @@ class ModelImport:
         for offset, link in enumerate(links):
             self._linked_ports[link].append(OutPort(node, offset))
 
-    def link_ports(self, scope: int, linked_ports: _LinkPorts) -> None:
+    def link_ports(
+        self, scope: int, linked_ports: dict[str, list[InPort | OutPort]]
+    ) -> None:
         """Add links to the Hugr according to the recorded data."""
         for link, ports in linked_ports.items():
             match ports:
