@@ -129,6 +129,19 @@ def test_resolving_nested_signature_does_not_mutate_shared_types() -> None:
     assert isinstance(resolved_list.ty.variant_rows[1][0], tys.ExtType)
 
 
+def test_resolving_an_operation_leaves_shared_type_rows_unchanged() -> None:
+    signature = tys.FunctionType.endo((TEST_TYPE_OPAQUE,))
+    op = ops.DFG(signature.input, signature.output)
+    assert op.inputs is signature.input
+    registry = ExtensionRegistry.from_extensions([TEST_EXT])
+
+    op._resolve_used_extensions(UsedExtensionResolver(), registry)
+
+    assert signature.input == signature.output == (TEST_TYPE_OPAQUE,)
+    assert isinstance(op.inputs[0], tys.ExtType)
+    assert op.inputs == op.outputs
+
+
 def test_op_signature_contains_same_extension() -> None:
     """Test that used_extensions() works when an op's signature contains
     types from the same extension as the operation itself.

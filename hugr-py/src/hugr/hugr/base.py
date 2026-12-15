@@ -110,7 +110,7 @@ class Hugr(Mapping[Node, NodeData], Generic[OpVarCov]):
         Module()
         >>> dfg_h = Hugr(ops.DFG([tys.Bool]))
         >>> dfg_h[dfg_h.entrypoint].op
-        DFG(inputs=[Bool])
+        DFG(inputs=(Bool,))
     """
 
     # The module at the root of the HUGR.
@@ -184,7 +184,7 @@ class Hugr(Mapping[Node, NodeData], Generic[OpVarCov]):
                         case _:
                             inputs = df_op._inputs()
 
-                parent_op = FuncDefn("main", list(inputs), [])
+                parent_op = FuncDefn("main", inputs, [])
                 func = Function.new_nested(parent_op, self, self.module_root)
 
                 if outputs is not None:

@@ -69,7 +69,7 @@ class If(_IfElse):
         >>> else_= if_.add_else()
         >>> else_.set_outputs(else_.input_node[0])
         >>> dfg.hugr[else_.conditional_node].op
-        Conditional(sum_ty=Bool, other_inputs=[Qubit])
+        Conditional(sum_ty=Bool, other_inputs=(Qubit,))
     """
 
     def add_else(self) -> Else:
@@ -103,7 +103,7 @@ class Conditional(ParentBuilder[ops.Conditional], AbstractContextManager):
     Examples:
         >>> cond = Conditional(tys.Bool, [tys.Qubit])
         >>> cond.parent_op
-        Conditional(sum_ty=Bool, other_inputs=[Qubit])
+        Conditional(sum_ty=Bool, other_inputs=(Qubit,))
     """
 
     #: builders for each case and whether they have been built by the user yet
@@ -180,6 +180,7 @@ class Conditional(ParentBuilder[ops.Conditional], AbstractContextManager):
         return new
 
     def _update_outputs(self, outputs: TypeRow) -> None:
+        outputs = tuple(outputs)
         if self.parent_op._outputs is None:
             self.parent_op._outputs = outputs
             self.parent_node = self.hugr._update_node_outs(
@@ -191,7 +192,7 @@ class Conditional(ParentBuilder[ops.Conditional], AbstractContextManager):
             ):
                 self.hugr._connect_df_entrypoint_outputs()
         else:
-            if outputs != self.parent_op._outputs:
+            if outputs != tuple(self.parent_op._outputs):
                 msg = "Mismatched case outputs."
                 raise ConditionalError(msg)
 
@@ -240,7 +241,7 @@ class TailLoop(DfBase[ops.TailLoop]):
     Examples:
         >>> tl = TailLoop([tys.Bool], [tys.Qubit])
         >>> tl.parent_op
-        TailLoop(just_inputs=[Bool], rest=[Qubit])
+        TailLoop(just_inputs=(Bool,), rest=(Qubit,))
     """
 
     def __init__(self, just_inputs: TypeRow, rest: TypeRow) -> None:

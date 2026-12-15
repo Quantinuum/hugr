@@ -331,8 +331,8 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
         self._wire_up(dfg.parent_node, args)
         return dfg
 
-    def _wire_types(self, args: Iterable[Wire]) -> tys.TypeRow:
-        return [self._get_dataflow_type(w) for w in args]
+    def _wire_types(self, args: Iterable[Wire]) -> tuple[tys.Type, ...]:
+        return tuple(self._get_dataflow_type(w) for w in args)
 
     def add_cfg(
         self,
@@ -350,7 +350,7 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
             >>> dfg = Dfg(tys.Bool)
             >>> with dfg.add_cfg(dfg.inputs()[0]) as cfg:\
                     cfg.parent_op
-            CFG(inputs=[Bool])
+            CFG(inputs=(Bool,))
         """
         from .cfg import Cfg
 
@@ -427,7 +427,7 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
             >>> dfg = Dfg(tys.Bool)
             >>> cond_n = dfg.insert_conditional(cond, dfg.inputs()[0])
             >>> dfg.hugr[cond_n].op
-            Conditional(sum_ty=Bool, other_inputs=[])
+            Conditional(sum_ty=Bool, other_inputs=())
         """
         return self._insert_nested_impl(cond, *(cond_wire, *args))
 
@@ -447,7 +447,7 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
             >>> (cond,) = dfg.inputs()
             >>> if_ = dfg.add_if(cond, cond)
             >>> if_.parent_op
-            Case(inputs=[Bool])
+            Case(inputs=(Bool,))
         """
         from .cond_loop import If
 
@@ -473,7 +473,7 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
             >>> (cond,) = dfg.inputs()
             >>> tl = dfg.add_tail_loop([cond], [cond])
             >>> tl.parent_op
-            TailLoop(just_inputs=[Bool], rest=[Bool])
+            TailLoop(just_inputs=(Bool,), rest=(Bool,))
         """
         from .cond_loop import TailLoop
 
@@ -506,7 +506,7 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
             >>> (b,) = dfg.inputs()
             >>> tl_n = dfg.insert_tail_loop(tl, [b], [b])
             >>> dfg.hugr[tl_n].op
-            TailLoop(just_inputs=[Bool], rest=[Bool])
+            TailLoop(just_inputs=(Bool,), rest=(Bool,))
         """
         return self._insert_nested_impl(tl, *(*just_inputs, *rest))
 
@@ -660,16 +660,16 @@ class DfBase(ParentBuilder[DP], DefinitionBuilder, AbstractContextManager):
         return signature
 
     def _wire_up(self, node: Node, ports: Iterable[Wire]) -> tys.TypeRow:
-        tys = [self._wire_up_port(node, i, p) for i, p in enumerate(ports)]
+        types = tuple(self._wire_up_port(node, i, p) for i, p in enumerate(ports))
         if isinstance(op := self.hugr[node].op, ops._PartialOp):
-            op._set_in_types(tys)
+            op._set_in_types(types)
             if isinstance(op, ops.DataflowOp):
                 # Update the node's input and output port count
                 sig = op.outer_signature()
                 self.hugr._update_port_count(
                     node, num_inps=len(sig.input), num_outs=len(sig.output)
                 )
-        return tys
+        return types
 
     def _get_dataflow_type(self, wire: Wire) -> tys.Type:
         port = wire.out_port()
@@ -699,11 +699,11 @@ class Dfg(DfBase[ops.DFG]):
     Example:
         >>> dfg = Dfg(tys.Bool)
         >>> dfg.parent_op
-        DFG(inputs=[Bool])
+        DFG(inputs=(Bool,))
     """
 
     def __init__(self, *input_types: tys.Type) -> None:
-        parent_op = ops.DFG(list(input_types), None)
+        parent_op = ops.DFG(input_types, None)
         super().__init__(parent_op)
 
     def set_outputs(self, *outputs: Wire) -> None:
@@ -736,7 +736,7 @@ class Function(DfBase[ops.FuncDefn]):
     Examples:
         >>> f = Function("f", [tys.Bool])
         >>> f.parent_op
-        FuncDefn(f_name='f', inputs=[Bool], params=[], visibility='Private')
+        FuncDefn(f_name='f', inputs=(Bool,), params=[], visibility='Private')
     """
 
     def __init__(
@@ -772,11 +772,11 @@ class Function(DfBase[ops.FuncDefn]):
             >>> dfg.set_outputs(dfg.inputs()[0]) # connect input to output
         """
         if self.parent_op._outputs is not None:
-            arg_types = [self._get_dataflow_type(w) for w in args]
-            if arg_types != self.parent_op._outputs:
+            arg_types = self._wire_types(args)
+            if arg_types != tuple(self.parent_op._outputs):
                 error_message = (
                     f"The function has fixed output type {self.parent_op._outputs}, "
-                    f"but was given output wires with types {arg_types}."
+                    f"but was given output wires with types {list(arg_types)}."
                 )
                 raise ValueError(error_message)
 
