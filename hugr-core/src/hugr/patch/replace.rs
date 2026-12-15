@@ -410,9 +410,7 @@ impl<HostNode: HugrNode> PatchHugrMut for Replacement<HostNode> {
         )]
         for (new_parent, &old_parent) in &self.adoptions {
             let new_parent = node_map.get(new_parent).unwrap();
-            while let Some(ch) = h.first_child(old_parent) {
-                h.set_parent(ch, *new_parent);
-            }
+            h.move_children(old_parent, *new_parent, 0);
         }
 
         // 7. Remove remaining nodes

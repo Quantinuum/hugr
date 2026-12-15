@@ -72,11 +72,21 @@ where
         let sg = node.hugr().scheduling_graph(node.node());
         let topo = Topo::new(sg.petgraph());
         for n in topo.iter(sg.petgraph()) {
-            let node = node.hugr().fat_optype(sg.pg_to_node(n));
+            let id = sg.pg_to_node(n);
+            let local = if context.emit_context.local_ops {
+                sg.local_optype(n)
+            } else {
+                None
+            };
+            let node = match local {
+                Some(op) => FatNode::scheduled(node.hugr(), id, op),
+                None => node.hugr().fat_optype(id),
+            };
             let inputs_rmb = context.node_ins_rmb(node)?;
             let inputs = inputs_rmb.read(context.builder(), [])?;
             let outputs = context.node_outs_rmb(node)?.promise();
-            match node.as_ref() {
+            let op = local.unwrap_or_else(|| node.as_ref());
+            match op {
                 OpType::Input(_) => {
                     let i = self.take_input()?;
                     outputs.finish(context.builder(), i)?;
@@ -87,6 +97,7 @@ where
                 }
                 _ => emit_optype(
                     context,
+                    op,
                     EmitOpArgs {
                         node,
                         inputs,
@@ -356,10 +367,11 @@ fn emit_tail_loop<'c, H: HugrView<Node = Node>>(
 
 fn emit_optype<'c, H: HugrView<Node = Node>>(
     context: &mut EmitFuncContext<'c, '_, H>,
+    op: &OpType,
     args: EmitOpArgs<'c, '_, OpType, H>,
 ) -> Result<()> {
     let node = args.node();
-    match node.as_ref() {
+    match op {
         OpType::Tag(tag) => emit_tag(context, args.into_ot(tag)),
         OpType::DFG(_) => emit_dataflow_parent(context, args),
 

@@ -45,6 +45,7 @@ where
     module: Module<'c>,
     extensions: Rc<CodegenExtsMap<'a, H>>,
     namer: Rc<Namer>,
+    local_ops: bool,
     di_context: Option<DebugInfoContext<'c>>,
 }
 
@@ -107,6 +108,7 @@ impl<'c, 'a, H> EmitModuleContext<'c, 'a, H> {
             module,
             extensions,
             namer,
+            local_ops: false,
             di_context: None, // we decide whether to emit debug info by inspecting the HUGR Module
         }
     }
@@ -324,6 +326,13 @@ impl<'c, 'a, H: HugrView<Node = Node>> EmitHugr<'c, 'a, H> {
             emitted: Default::default(),
             module_context: EmitModuleContext::new(iw_context, module, namer, extensions),
         }
+    }
+
+    /// Use the scheduling graph's local operation table for dataflow dispatch
+    /// when available. Defaults to global node lookups.
+    pub fn with_local_ops(mut self, enabled: bool) -> Self {
+        self.module_context.local_ops = enabled;
+        self
     }
 
     /// Emits a `FuncDefn` into the inner [Module].

@@ -90,7 +90,7 @@ pub use hugr_core::core::{
     CircuitUnit, Direction, IncomingPort, Node, NodeIndex, OutgoingPort, Port, PortIndex, Wire,
 };
 pub use hugr_core::extension::Extension;
-pub use hugr_core::hugr::{Hugr, HugrView, SimpleReplacement};
+pub use hugr_core::hugr::{Hugr, HugrView, Nugr, SimpleReplacement};
 
 // Re-export macros.
 pub use hugr_core::macros::{const_extension_ids, type_row};

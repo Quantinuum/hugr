@@ -105,6 +105,17 @@ impl<'hugr, H: HugrView + ?Sized> FatNode<'hugr, OpType, H, H::Node> {
         FatNode::new(hugr, node, hugr.get_optype(node))
     }
 
+    /// A scheduled child already has a valid operation in this graph.
+    /// Avoid looking it up again when the scheduler supplied the operation.
+    pub(crate) fn scheduled(hugr: &'hugr H, node: H::Node, op: &OpType) -> Self {
+        debug_assert!(std::ptr::eq(hugr.get_optype(node), op));
+        Self {
+            hugr,
+            node,
+            marker: PhantomData,
+        }
+    }
+
     /// Tries to downcast a general `FatNode` into a specific `OT`.
     pub fn try_into_ot<OT>(&self) -> Option<FatNode<'hugr, OT, H, H::Node>>
     where

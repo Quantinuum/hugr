@@ -561,6 +561,8 @@ pub struct SchedulingGraph<'a, V: HugrView + ?Sized + 'a> {
     graph: SynEdgeWrapper<portgraph::view::FlatRegion<'a, V::RegionPortgraph<'a>>>,
     node_map: V::RegionPortgraphNodes,
     region_parent: V::Node,
+    /// Local slot zero belongs to the hierarchy anchor.
+    local_ops: Option<&'a [OpType]>,
 }
 
 impl<'a, V: HugrView + 'a> SchedulingGraph<'a, V> {
@@ -587,6 +589,15 @@ impl<'a, V: HugrView + 'a> SchedulingGraph<'a, V> {
     /// If `n` is not a node in `Self::petgraph`
     pub fn pg_to_node(&self, n: portgraph::NodeIndex) -> V::Node {
         self.node_map.from_portgraph(n)
+    }
+
+    /// Borrow the operation at a local index without looking up its global handle.
+    ///
+    /// Use indices from this schedule's [Self::petgraph] only. Returns `None`
+    /// if the backend has no local operation table. In that case, use
+    /// [Self::pg_to_node] and [HugrView::get_optype].
+    pub fn local_optype(&self, node: portgraph::NodeIndex) -> Option<&'a OpType> {
+        self.local_ops.map(|ops| &ops[node.index() - 1])
     }
 
     /// Extracts the map between `V::Node` and the [NodeIndex] used in [Self::petgraph],
@@ -768,6 +779,29 @@ impl HugrView for Hugr {
 
     #[inline]
     fn extract_hugr(&self, target: Node) -> (Hugr, impl ExtractionResult<Node> + 'static) {
+        self.extract_with_map(target)
+    }
+
+    fn scheduling_graph(&self, parent: Self::Node) -> SchedulingGraph<'_, Self> {
+        let root = parent.into_portgraph();
+        let region_view =
+            portgraph::view::FlatRegion::new_without_root(&self.graph, &self.hierarchy, root);
+        SchedulingGraph::from_region(
+            self,
+            parent,
+            region_view,
+            DefaultPGNodeMap,
+            self.children(parent),
+        )
+    }
+}
+
+impl Hugr {
+    /// Return an owned map so views backed by a temporary Hugr can reuse extraction.
+    pub(super) fn extract_with_map(
+        &self,
+        target: Node,
+    ) -> (Hugr, impl ExtractionResult<Node> + 'static + use<>) {
         // Shortcircuit if the extracted HUGR is the same as the original
         if target == self.module_root().node() {
             return (self.clone(), DefaultNodeMap(HashMap::new()));
@@ -840,27 +874,43 @@ impl HugrView for Hugr {
         }
         (extracted, DefaultNodeMap(inserted.node_map))
     }
+}
 
-    fn scheduling_graph(&self, parent: Self::Node) -> SchedulingGraph<'_, Self> {
-        let root = parent.into_portgraph();
-        let region_view =
-            portgraph::view::FlatRegion::new_without_root(&self.graph, &self.hierarchy, root);
-        let syn_edges = calc_syn_edges(self, parent);
-        let graph = SynEdgeWrapper {
-            region_view,
-            syn_edges,
-        };
-        SchedulingGraph {
-            graph,
-            node_map: DefaultPGNodeMap,
+impl<'a, V: HugrView<Node = Node> + 'a> SchedulingGraph<'a, V> {
+    /// Attach the payloads for local nodes starting at index one.
+    pub(super) fn with_local_ops(mut self, ops: &'a [OpType]) -> Self {
+        self.local_ops = Some(ops);
+        self
+    }
+
+    /// Build a schedule using the indices of the supplied sibling graph.
+    pub(super) fn from_region(
+        hugr: &'a V,
+        parent: Node,
+        region_view: portgraph::view::FlatRegion<'a, V::RegionPortgraph<'a>>,
+        node_map: V::RegionPortgraphNodes,
+        producers: impl Iterator<Item = Node>,
+    ) -> Self {
+        let syn_edges = calc_syn_edges(hugr, parent, &node_map, producers);
+        Self {
+            graph: SynEdgeWrapper {
+                region_view,
+                syn_edges,
+            },
+            node_map,
             region_parent: parent,
+            local_ops: None,
         }
     }
 }
 
+/// Add ordering constraints for values captured by a nested region.
+/// Pass all children if the representation cannot identify potential producers.
 fn calc_syn_edges<H: HugrView<Node = Node>>(
     hugr: &H,
     parent: H::Node,
+    map: &impl PortgraphNodeMap<Node>,
+    producers: impl Iterator<Item = Node>,
 ) -> Vec<(portgraph::NodeIndex, portgraph::NodeIndex)> {
     let mut syn_edges = Vec::new();
     if OpTag::DataflowParent.is_superset(hugr.get_optype(parent).tag()) {
@@ -888,13 +938,13 @@ fn calc_syn_edges<H: HugrView<Node = Node>>(
                 }
             }
         }
-        for child in hugr.children(parent) {
+        for child in producers {
             for (p, _) in hugr.out_value_types(child) {
                 for (tgt, _) in hugr.linked_inputs(child, p) {
                     if let Some(tgt_anc) = find_sib_anc(tgt, hugr, &mut cache, parent)
                         && tgt_anc != tgt
                     {
-                        syn_edges.push((child.into_portgraph(), tgt_anc.into_portgraph()));
+                        syn_edges.push((map.to_portgraph(child), map.to_portgraph(tgt_anc)));
                     }
                 }
             }
@@ -923,7 +973,7 @@ where
 {
     let parent = node_map[&region_parent];
     let root = parent.into_portgraph();
-    let syn_edges = calc_syn_edges(&hugr, parent);
+    let syn_edges = calc_syn_edges(&hugr, parent, &DefaultPGNodeMap, hugr.children(parent));
     let region_view =
         portgraph::view::FlatRegion::new_without_root(hugr.graph, hugr.hierarchy, root);
 
@@ -935,6 +985,7 @@ where
         graph,
         node_map,
         region_parent,
+        local_ops: None,
     }
 }
 

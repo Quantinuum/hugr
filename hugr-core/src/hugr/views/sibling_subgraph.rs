@@ -1651,6 +1651,7 @@ impl<'h, H: HugrView> SchedGraphChecker<'h, H> {
             graph,
             node_map,
             region_parent,
+            ..
         } = graph;
         let checker = convex::TopoConvexChecker::new(graph);
         Self {

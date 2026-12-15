@@ -77,9 +77,7 @@ impl<N: HugrNode> PatchHugrMut for InlineDFG<N> {
         let parent = h.get_parent(n).unwrap();
         let [input, output] = h.get_io(n).unwrap();
         let internal_order_path = is_order_reachable(h, input, output);
-        for ch in h.children(n).skip(2).collect::<Vec<_>>() {
-            h.set_parent(ch, parent);
-        }
+        h.move_children(n, parent, 2);
 
         // DFG Inputs.
         for inp in h.node_inputs(n).collect::<Vec<_>>() {

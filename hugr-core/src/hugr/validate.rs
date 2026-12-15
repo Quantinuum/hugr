@@ -434,10 +434,9 @@ impl<'a, H: HugrView> ValidationContext<'a, H> {
 
         let sg = self.hugr.scheduling_graph(parent);
         let postorder = Topo::new(sg.petgraph());
-        let nodes_visited = postorder
-            .iter(sg.petgraph())
-            .filter(|n| *n != sg.node_to_pg(parent))
-            .count();
+        // The scheduling graph only contains children. The parent's index
+        // belongs to a different region and may coincide with a child's.
+        let nodes_visited = postorder.iter(sg.petgraph()).count();
         let node_count = self.hugr.children(parent).count();
         if nodes_visited != node_count {
             return Err(ValidationError::NotADag {

@@ -30,7 +30,7 @@ pub use crate::core::{
     Visibility, Wire,
 };
 pub use crate::extension::Extension;
-pub use crate::hugr::{Hugr, HugrView, SimpleReplacement};
+pub use crate::hugr::{Hugr, HugrView, Nugr, SimpleReplacement};
 
 #[cfg(test)]
 pub mod proptest;

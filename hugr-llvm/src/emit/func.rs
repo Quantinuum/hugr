@@ -49,7 +49,7 @@ pub struct EmitFuncContext<'c, 'a, H>
 where
     'a: 'c,
 {
-    emit_context: EmitModuleContext<'c, 'a, H>,
+    pub(super) emit_context: EmitModuleContext<'c, 'a, H>,
     todo: EmissionSet,
     func: FunctionValue<'c>,
     env: BTreeMap<Wire, ValueMailBox<'c>>,

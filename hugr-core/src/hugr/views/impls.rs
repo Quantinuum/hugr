@@ -71,8 +71,8 @@ macro_rules! hugr_view_methods {
         }
         fn scheduling_graph(&self, parent: Self::Node) -> crate::hugr::views::SchedulingGraph<'_, Self> {
             let $arg = self;
-            let SchedulingGraph {graph, node_map, region_parent} = $e.scheduling_graph(parent);
-            SchedulingGraph {graph, node_map, region_parent}
+            let SchedulingGraph {graph, node_map, region_parent, local_ops} = $e.scheduling_graph(parent);
+            SchedulingGraph {graph, node_map, region_parent, local_ops}
         }
     }
 }
@@ -87,6 +87,7 @@ macro_rules! hugr_mut_internal_methods {
                 fn add_ports(&mut self, node: Self::Node, direction: crate::Direction, amount: isize) -> std::ops::Range<usize>;
                 fn insert_ports(&mut self, node: Self::Node, direction: crate::Direction, index: usize, amount: usize) -> std::ops::Range<usize>;
                 fn set_parent(&mut self, node: Self::Node, parent: Self::Node);
+                fn move_children(&mut self, source: Self::Node, target: Self::Node, skip: usize);
                 fn move_after_sibling(&mut self, node: Self::Node, after: Self::Node);
                 fn move_before_sibling(&mut self, node: Self::Node, before: Self::Node);
                 fn replace_op(&mut self, node: Self::Node, op: impl Into<crate::ops::OpType>) -> crate::ops::OpType;

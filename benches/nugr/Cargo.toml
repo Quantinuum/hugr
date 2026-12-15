@@ -1,0 +1,20 @@
+[package]
+name = "nugr-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Keep the downstream tket dependencies out of the HUGR workspace.
+[workspace]
+
+[dependencies]
+hugr = { path = "../../hugr", features = ["llvm", "zstd"] }
+petgraph = "0.8"
+tket = { version = "=0.23.2", features = ["llvm"] }
+tket-qsystem = { version = "=0.30.2", default-features = false, features = ["llvm"] }
+peak_alloc = { version = "0.3", optional = true }
+anyhow = "1"
+
+[patch.crates-io]
+hugr = { path = "../../hugr" }
+hugr-core = { path = "../../hugr-core" }

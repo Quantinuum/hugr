@@ -116,11 +116,13 @@ impl<H: HugrView> HugrView for Rerooted<H> {
             graph,
             node_map,
             region_parent,
+            local_ops,
         } = self.hugr.scheduling_graph(parent);
         SchedulingGraph {
             graph,
             node_map,
             region_parent,
+            local_ops,
         }
     }
 }

@@ -5,6 +5,8 @@ pub mod hugrmut;
 pub(crate) mod ident;
 pub mod internal;
 pub mod linking;
+mod nugr;
+pub use nugr::Nugr;
 pub mod patch;
 pub mod serialize;
 pub mod validate;
@@ -372,12 +374,19 @@ impl Hugr {
         }
     }
 
-    /// Whether the node's children form either a dataflow sibling graph or a
-    /// control-flow sibling graph. (For these nodes the positions of the first
-    /// two children have semantic significance.)
-    fn contains_dsg_or_csg(&self, node: Node) -> bool {
+    /// Returns the children whose position has no semantic significance.
+    ///
+    /// Keep all conditional cases in tag order, and preserve the input/output
+    /// nodes of dataflow graphs and the entry/exit blocks of CFGs.
+    fn sortable_children<'a>(&self, node: Node, children: &'a mut [Node]) -> &'a mut [Node] {
         let tag = self.get_optype(node).tag();
-        tag <= OpTag::DataflowParent || tag <= OpTag::Cfg
+        if tag == OpTag::Conditional {
+            &mut []
+        } else if tag <= OpTag::DataflowParent || tag <= OpTag::Cfg {
+            &mut children[2..]
+        } else {
+            children
+        }
     }
 
     /// Produce an almost (but not perfectly) canonical ordering of the
@@ -418,11 +427,7 @@ impl Hugr {
                                 .unwrap_or_else(|| a.cmp(b))
                         }
                     };
-                    if self.contains_dsg_or_csg(node) {
-                        children[2..].sort_by(sort_fn);
-                    } else {
-                        children.sort_by(sort_fn);
-                    }
+                    self.sortable_children(node, &mut children).sort_by(sort_fn);
                 }
                 CanonicalOrderStrat::Quick => {}
             }
@@ -431,20 +436,13 @@ impl Hugr {
         })
     }
 
-    /// Order siblings by node index throughout the hierarchy, ignoring (i.e.
-    /// keeping fixed) the first two nodes in each control-flow sibling graph
-    /// (since these must be the entry and exit blocks) and in each dataflow
-    /// sibling graph (since these must be the input and output nodes).
+    /// Order siblings by node index where their positions are interchangeable.
     fn order_siblings_by_node_index(&mut self) {
         // Equivalent to `self.nodes()` that does not borrow the full structure, so we can mutate `self.hierarchy` while iterating.
         let nodes = self.graph.nodes_iter().map_into();
         for node in nodes {
             let mut children = self.children(node).collect_vec();
-            if self.contains_dsg_or_csg(node) {
-                children[2..].sort();
-            } else {
-                children.sort();
-            }
+            self.sortable_children(node, &mut children).sort();
 
             self.hierarchy.detach_children(node.into_portgraph());
             for child in children {
@@ -672,6 +670,25 @@ pub(crate) mod test {
     use itertools::Either;
     use portgraph::LinkView;
     use rstest::rstest;
+
+    /// A conditional selects its case by position, including after compaction.
+    #[rstest]
+    fn canonicalize_cases() {
+        use crate::builder::{ConditionalBuilder, HugrBuilder};
+
+        let mut conditional =
+            ConditionalBuilder::new([type_row![], vec![bool_t()].into()], vec![], vec![]).unwrap();
+        for i in 0..2 {
+            conditional
+                .case_builder(i)
+                .unwrap()
+                .finish_with_outputs([])
+                .unwrap();
+        }
+        let mut h = conditional.finish_hugr().unwrap();
+        h.canonicalize_nodes(|_, _| {});
+        h.validate().unwrap();
+    }
 
     /// Check that two HUGRs are equivalent, up to node renumbering.
     pub(crate) fn check_hugr_equality(lhs: &Hugr, rhs: &Hugr) {

@@ -182,6 +182,21 @@ pub trait HugrMutInternals: HugrView {
     /// If either the node or the parent is not in the graph.
     fn set_parent(&mut self, node: Self::Node, parent: Self::Node);
 
+    /// Append the children of `source` to `target` in sibling order, leaving
+    /// the first `skip` children in place. Use `skip = 2` to retain the input
+    /// and output nodes when inlining a dataflow graph.
+    ///
+    /// Both parents must exist. Moving to the same parent is a no-op.
+    fn move_children(&mut self, source: Self::Node, target: Self::Node, skip: usize) {
+        panic_invalid_node(self, source);
+        panic_invalid_node(self, target);
+        if source != target {
+            for child in self.children(source).skip(skip).collect_vec() {
+                self.set_parent(child, target);
+            }
+        }
+    }
+
     /// Move a node in the hierarchy to be the subsequent sibling of another
     /// node.
     ///
