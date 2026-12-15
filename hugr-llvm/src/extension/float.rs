@@ -47,12 +47,11 @@ fn emit_float_op<'c, H: HugrView<Node = Node>>(
     args: EmitOpArgs<'c, '_, ExtensionOp, H>,
     op: FloatOps,
 ) -> Result<()> {
-    // We emit the float comparison variants where NaN is an absorbing value.
-    // Any comparison with NaN is always false.
+    // Match WebAssembly: comparisons with NaN are false, except for inequality.
     #[allow(clippy::wildcard_in_or_patterns)]
     match op {
         FloatOps::feq => emit_fcmp(context, args, inkwell::FloatPredicate::OEQ),
-        FloatOps::fne => emit_fcmp(context, args, inkwell::FloatPredicate::ONE),
+        FloatOps::fne => emit_fcmp(context, args, inkwell::FloatPredicate::UNE),
         FloatOps::flt => emit_fcmp(context, args, inkwell::FloatPredicate::OLT),
         FloatOps::fgt => emit_fcmp(context, args, inkwell::FloatPredicate::OGT),
         FloatOps::fle => emit_fcmp(context, args, inkwell::FloatPredicate::OLE),
@@ -103,36 +102,31 @@ fn emit_float_op<'c, H: HugrView<Node = Node>>(
                     .as_basic_value_enum(),
             ])
         }),
-        FloatOps::fround => emit_custom_unary_op(context, args, |ctx, v, _| {
-            let float_ty = ctx.iw_context().f64_type().as_basic_type_enum();
-            let func = get_intrinsic(ctx.get_current_module(), "llvm.round.f64", [float_ty])?;
-            Ok(vec![
-                ctx.builder()
-                    .build_call(func, &[v.into()], "")?
-                    .try_as_basic_value()
-                    .unwrap_basic()
-                    .as_basic_value_enum(),
-            ])
-        }),
-        FloatOps::froundeven => emit_custom_unary_op(context, args, |ctx, v, _| {
-            let float_ty = ctx.iw_context().f64_type().as_basic_type_enum();
-            let func = get_intrinsic(ctx.get_current_module(), "llvm.roundeven.f64", [float_ty])?;
-            Ok(vec![
-                ctx.builder()
-                    .build_call(func, &[v.into()], "")?
-                    .try_as_basic_value()
-                    .unwrap_basic()
-                    .as_basic_value_enum(),
-            ])
-        }),
-        // Missing ops, not supported by inkwell
-        FloatOps::fmax
-        | FloatOps::fmin
-        | FloatOps::fabs
+        FloatOps::fabs
         | FloatOps::ffloor
         | FloatOps::fceil
-        | FloatOps::ftostring
-        | _ => {
+        | FloatOps::fround
+        | FloatOps::froundeven => emit_custom_unary_op(context, args, |ctx, v, _| {
+            let name = match op {
+                FloatOps::fabs => "llvm.fabs.f64",
+                FloatOps::ffloor => "llvm.floor.f64",
+                FloatOps::fceil => "llvm.ceil.f64",
+                FloatOps::fround => "llvm.round.f64",
+                FloatOps::froundeven => "llvm.roundeven.f64",
+                _ => unreachable!(),
+            };
+            let float_ty = ctx.iw_context().f64_type().as_basic_type_enum();
+            let func = get_intrinsic(ctx.get_current_module(), name, [float_ty])?;
+            Ok(vec![
+                ctx.builder()
+                    .build_call(func, &[v.into()], "")?
+                    .try_as_basic_value()
+                    .unwrap_basic()
+                    .as_basic_value_enum(),
+            ])
+        }),
+        // Missing ops.
+        FloatOps::fmax | FloatOps::fmin | FloatOps::ftostring | _ => {
             let name: &str = op.into();
             Err(anyhow!("FloatOpEmitter: unimplemented op: {name}"))
         }
@@ -173,9 +167,11 @@ mod test {
     use hugr_core::Hugr;
     use hugr_core::builder::DataflowHugr;
     use hugr_core::extension::SignatureFunc;
+    use hugr_core::extension::prelude::bool_t;
     use hugr_core::extension::simple_op::MakeOpDef;
     use hugr_core::std_extensions::STD_REG;
     use hugr_core::std_extensions::arithmetic::float_ops::FloatOps;
+    use hugr_core::std_extensions::arithmetic::{conversions, int_types::ConstInt};
     use hugr_core::types::TypeRow;
     use hugr_core::{
         builder::Dataflow,
@@ -239,6 +235,9 @@ mod test {
     #[case::fmul(FloatOps::fmul)]
     #[case::fdiv(FloatOps::fdiv)]
     #[case::fpow(FloatOps::fpow)]
+    #[case::fabs(FloatOps::fabs)]
+    #[case::ffloor(FloatOps::ffloor)]
+    #[case::fceil(FloatOps::fceil)]
     #[case::fround(FloatOps::fround)]
     #[case::froundeven(FloatOps::froundeven)]
     fn float_operations(mut llvm_ctx: TestContext, #[case] op: FloatOps) {
@@ -246,6 +245,44 @@ mod test {
         let mut hugr = test_float_op(op);
         llvm_ctx.add_extensions(add_float_extensions);
         check_emission!(name, hugr, llvm_ctx);
+    }
+
+    #[rstest]
+    #[case::nan_lhs(f64::NAN, 1.0, true)]
+    #[case::nan_rhs(1.0, f64::NAN, true)]
+    #[case::nan_both(f64::NAN, f64::NAN, true)]
+    #[case::signaling_nan_lhs(f64::from_bits(0x7ff0_0000_0000_0001), 1.0, true)]
+    #[case::signaling_nan_rhs(1.0, f64::from_bits(0x7ff0_0000_0000_0001), true)]
+    #[case::signed_zeros(-0.0, 0.0, false)]
+    fn fne_special_values(
+        mut exec_ctx: TestContext,
+        #[case] lhs: f64,
+        #[case] rhs: f64,
+        #[case] expected: bool,
+    ) {
+        let hugr = SimpleHugrConfig::new()
+            .with_outs([bool_t()])
+            .with_extensions(STD_REG.to_owned())
+            .finish(|mut builder| {
+                // Non-finite floats cannot be represented by ConstF64.
+                let inputs = [lhs, rhs].map(|f| {
+                    let bits = builder.add_load_value(ConstInt::new_u(6, f.to_bits()).unwrap());
+                    let cast = conversions::EXTENSION
+                        .instantiate_extension_op("bytecast_int64_to_float64", [])
+                        .unwrap();
+                    builder.add_dataflow_op(cast, [bits]).unwrap().out_wire(0)
+                });
+                let result = builder.add_dataflow_op(FloatOps::fne, inputs).unwrap();
+                builder.finish_hugr_with_outputs(result.outputs()).unwrap()
+            });
+        exec_ctx.add_extensions(|builder| {
+            builder
+                .add_float_extensions()
+                .add_conversion_extensions()
+                .add_default_int_extensions()
+                .add_default_prelude_extensions()
+        });
+        assert_eq!(expected, exec_ctx.exec_hugr::<bool>(hugr, "main"));
     }
 
     #[rstest]
@@ -267,6 +304,15 @@ mod test {
     #[case::fmul(FloatOps::fmul, &[2., 3.], 6.)]
     #[case::fdiv(FloatOps::fdiv, &[7., 2.], 3.5)]
     #[case::fpow(FloatOps::fpow, &[0.5, 3.], 0.125)]
+    #[case::fabs_positive(FloatOps::fabs, &[42.42], 42.42)]
+    #[case::fabs_negative(FloatOps::fabs, &[-42.42], 42.42)]
+    #[case::fabs_zero(FloatOps::fabs, &[0.], 0.)]
+    #[case::ffloor_positive(FloatOps::ffloor, &[42.42], 42.)]
+    #[case::ffloor_negative(FloatOps::ffloor, &[-42.42], -43.)]
+    #[case::ffloor_integer(FloatOps::ffloor, &[42.], 42.)]
+    #[case::fceil_positive(FloatOps::fceil, &[42.42], 43.)]
+    #[case::fceil_negative(FloatOps::fceil, &[-42.42], -42.)]
+    #[case::fceil_integer(FloatOps::fceil, &[42.], 42.)]
     #[case::fround(FloatOps::fround, &[42.42], 42.)]
     #[case::froundeven_tie_down(FloatOps::froundeven, &[42.5], 42.)]
     #[case::froundeven_tie_up(FloatOps::froundeven, &[43.5], 44.)]

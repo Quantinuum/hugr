@@ -183,6 +183,14 @@ We accept the following contribution types:
 - chore: Updating build tasks, package manager configs, etc. These changes are not published in the changelog.
 - revert: Reverting previous commits.
 
+### AI-assisted external contributions
+
+We welcome AI-assisted external contributions that add value rather than shift work onto maintainers. For external contributors, we require:
+
+- **Accountability:** You are expected to understand, validate and justify every line of code you submit, regardless of who (or what) wrote it.
+- **Human involvement:** We expect contributors to engage meaningfully with review feedback. If you are simply forwarding our comments to an AI agent, please bear in mind that we are perfectly capable of doing that ourselves.
+- **Respect for maintainers’ time:** Our time and resources are limited. If reviewing your contribution requires more effort than implementing it ourselves, we reserve the right to close the PR without further review.
+
 ## 🛠️ Common problems and solutions
 
 Here is a list of common problems found during development, and how to solve them.
