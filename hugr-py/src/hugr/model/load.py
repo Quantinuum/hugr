@@ -42,6 +42,7 @@ from hugr.ops import (
 from hugr.std.collections.array import ArrayVal
 from hugr.std.float import FloatVal
 from hugr.std.int import IntVal
+from hugr.std.prelude import StringVal
 from hugr.tys import (
     BoundedNatArg,
     BoundedNatParam,
@@ -74,6 +75,7 @@ from hugr.tys import (
     Variable,
     _QubitDef,
 )
+from hugr.val import Value
 
 ImportContext = model.Term | model.Node | model.Region | str
 
@@ -608,6 +610,19 @@ class ModelImport:
             self.import_dfg_region(body, node_id)
             return node_id
 
+        def try_load_const_val(ty: str, v: str | float | bytes) -> Value | None:
+            match ty, v:
+                case "prelude.usize", v if isinstance(v, int):
+                    return IntVal(v)
+                case "core.nat", v if isinstance(v, int):
+                    return IntVal(v)
+                case "arithmetic.float.types.float64", v if isinstance(v, float):
+                    return FloatVal(v)
+                case "prelude.string", v if isinstance(v, str):
+                    return StringVal(v)
+                case _:
+                    return None
+
         def import_custom_node(op: model.Term) -> Node:
             match op:
                 case model.Apply(symbol, args):
@@ -681,21 +696,40 @@ class ModelImport:
                             )
                             self.fn_calls.append((fn_id, loadfunc_node))
                             return loadfunc_node
-                        case _:
-                            # Import as a Const and a LoadConst node.
-                            v = self.import_value(value)
+                    k: Value
+                    match args:
+                        # If we're given a type, we should consider it when importing
+                        # a value, so that we can raise an error if the term doesn't
+                        # match.
+                        case [model.Apply(symbol=ty, args=[]), model.Literal(v)]:
+                            val_or_none = try_load_const_val(ty, v)
+                            if val_or_none is not None:
+                                k = val_or_none
+                            else:
+                                err = f"Unexpected const `{v}` for type `{ty}`"  # type: ignore[str-bytes-safe]
+                                raise ModelImportError(err, node)
+                        case [ty, v]:
+                            k = self.import_value(value)
                             if self.registry is not None:
-                                v._resolve_used_extensions_inplace(
+                                k._resolve_used_extensions_inplace(
                                     self.resolver, self.registry
                                 )
-                            const_node = self.hugr.add_node(Const(v), parent, 1)
-                            loadconst_node = self.add_node(
-                                node, LoadConst(datatype), parent, 1
-                            )
-                            self.hugr.add_link(
-                                OutPort(const_node, 0), InPort(loadconst_node, 0)
-                            )
-                            return loadconst_node
+                        case [v]:
+                            k = self.import_value(value)
+                            if self.registry is not None:
+                                k._resolve_used_extensions_inplace(
+                                    self.resolver, self.registry
+                                )
+                        case _:
+                            err = "Expected 1 or 2 arguments to `core.load_const`."
+                            raise ModelImportError(err, node)
+                    const_node = self.hugr.add_node(Const(k), parent, 1)
+                    loadconst_node = self.add_node(node, LoadConst(datatype), parent, 1)
+                    self.hugr.add_link(
+                        OutPort(const_node, 0), InPort(loadconst_node, 0)
+                    )
+                    return loadconst_node
+
                 case "core.make_adt":
                     tag = args[-1]
                     match tag:
@@ -1111,6 +1145,8 @@ class ModelImport:
         match term:
             case model.Literal(value) if isinstance(value, float):
                 return FloatVal(value)
+            case model.Literal(value) if isinstance(value, str):
+                return StringVal(value)
             case model.Apply(
                 "arithmetic.int.const",
                 [

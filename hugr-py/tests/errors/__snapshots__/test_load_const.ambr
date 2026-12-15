@@ -1,0 +1,19 @@
+# serializer version: 1
+# name: test_too_many_args
+  '''
+  Expected 1 or 2 arguments to `core.load_const`.
+  Error caused by node:
+  ```
+  ((core.load_const foo bar 42) [] [%0] (signature (core.fn [] [prelude.usize])))
+  ```
+  '''
+# ---
+# name: test_underspecified
+  '''
+  Unsupported constant value.
+  Error caused by term:
+  ```
+  42
+  ```
+  '''
+# ---

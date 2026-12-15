@@ -1,0 +1,32 @@
+(hugr 0)
+
+(mod)
+
+(define-func
+  private
+  _1
+  (core.fn
+    [(arithmetic.int.types.int@0.1.0 6)]
+    [(arithmetic.int.types.int@0.1.0 6)])
+  (meta (core.title "main"))
+  (dfg [%_1] [%_2]
+    (signature
+      (core.fn
+        [(arithmetic.int.types.int@0.1.0 6)]
+        [(arithmetic.int.types.int@0.1.0 6)]))
+    (dfg [%_1] [%_2]
+      (signature
+        (core.fn
+          [(arithmetic.int.types.int@0.1.0 6)]
+          [(arithmetic.int.types.int@0.1.0 6)]))
+      (meta core.entrypoint)
+      (dfg [%_3] [%_4]
+        (signature
+          (core.fn
+            [(arithmetic.int.types.int@0.1.0 6)]
+            [(arithmetic.int.types.int@0.1.0 6)]))
+        ((arithmetic.int.ineg@0.1.1 6) [%_3] [%_4]
+          (signature
+            (core.fn
+              [(arithmetic.int.types.int@0.1.0 6)]
+              [(arithmetic.int.types.int@0.1.0 6)])))))))
