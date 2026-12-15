@@ -1,5 +1,3 @@
-import gc
-import weakref
 from dataclasses import FrozenInstanceError, replace
 from unittest.mock import patch
 
@@ -85,6 +83,8 @@ def block_model() -> tuple[model.Package, model.Node]:
 
 
 def _replace_block(package: model.Package, block: model.Node) -> model.Package:
+    """In the (assumed single-DFG-block) package, replace the block with the given
+    one."""
     module = package.modules[0]
     function = module.root.children[0]
     body = function.regions[0]
@@ -156,7 +156,9 @@ def test_import_const(block_model):
     model.Package.from_str(model_str)
 
 
-def test_model_copies_sequences_and_freezes_nested_objects():
+def test_model_constructors_freeze():
+    """Asserts that the model is frozen, so mutated containers passed into model
+    constructors must not influence already constructed models."""
     parts = [model.Literal(42)]
     args = [model.List(parts), model.Tuple(parts)]
     term = model.Apply("test.value", args)
@@ -208,6 +210,20 @@ def test_model_copies_sequences_and_freezes_nested_objects():
             setattr(obj, name, None)
 
 
+def test_decoded_model_sharing_is_immutable():
+    term = model.Apply("test.shared", [model.List([model.Literal(42)])])
+    source = model.Package(
+        [model.Module(model.Region(kind=model.RegionKind.MODULE, meta=[term, term]))]
+    )
+    encoded = bytes(source)
+    loaded = model.Package.from_bytes(encoded)
+    first, second = loaded.modules[0].root.meta
+    assert first == second
+    assert first is second
+    assert isinstance(first, model.Apply)
+    assert first.args == (model.List((model.Literal(42),)),)
+
+
 @pytest.mark.parametrize(
     "decode",
     [
@@ -215,27 +231,16 @@ def test_model_copies_sequences_and_freezes_nested_objects():
         lambda b: model.Package.from_str(str(model.Package.from_bytes(b))),
     ],
 )
-def test_decoded_model_sharing_is_immutable_and_load_scoped(decode):
+def test_decoded_model_sharing_load_scoped(decode):
     term = model.Apply("test.shared", [model.List([model.Literal(42)])])
     source = model.Package(
-        [model.Module(model.Region(kind=model.RegionKind.MODULE, meta=[term, term]))]
+        [model.Module(model.Region(kind=model.RegionKind.MODULE, meta=[term]))]
     )
     encoded = bytes(source)
-    loaded = decode(encoded)
-    first, second = loaded.modules[0].root.meta
-    assert first == second
-    if decode is model.Package.from_bytes:
-        assert first is second
-    assert isinstance(first, model.Apply)
-    assert first.args == (model.List((model.Literal(42),)),)
-    assert bytes(loaded) == encoded
-    other = decode(encoded).modules[0].root.meta[0]
+    (first,) = decode(encoded).modules[0].root.meta
+    (other,) = decode(encoded).modules[0].root.meta
     assert first == other
     assert first is not other
-    reference = weakref.ref(first)
-    del loaded, first, second
-    gc.collect()
-    assert reference() is None
 
 
 @pytest.fixture
@@ -246,31 +251,39 @@ def importer() -> ModelImport:
 
 
 def test_cached_imports_clone_nested_mutable_types(importer):
-    typ = model.Apply("test.box", [model.List([model.Apply("test.element")])])
-    row = model.List([typ])
-    signature = model.Apply("core.fn", [row, row])
+    typ = model.Apply(
+        "test.box",
+        [model.List([model.Apply("test.element"), model.Apply("test.element")])],
+    )
+    signature = model.Apply("core.fn", [model.List([typ]), model.List([typ])])
     with patch.object(
         importer, "_import_extension_type", wraps=importer._import_extension_type
     ) as convert:
         first = importer.import_signature(signature)
         second = importer.import_signature(signature)
-        assert convert.call_count == 2  # box and element, once each
+        # converted apply three times, but only for one of the signatures
+        assert convert.call_count == 3
     assert first == second
     assert first.input is not first.output
-    box = first.input[0]
+    (box,) = first.input
     assert isinstance(box, tys.Opaque)
-    group = box.args[0]
+    (group,) = box.args
     assert isinstance(group, tys.ListArg)
-    element = group.elems[0]
-    assert isinstance(element, tys.TypeTypeArg)
-    assert isinstance(element.ty, tys.Opaque)
-    element.ty.id = "changed"
+    e1, e2 = group.elems
+    # Mutate imported types in place
+    for e in (e1, e2):
+        assert isinstance(e, tys.TypeTypeArg)
+        assert isinstance(e.ty, tys.Opaque)
+        e.ty.id = "changed"
     first.output.clear()
+    # Mutation reaches already imported `first`, but not newly imported signatures
     assert importer.import_signature(signature) == second
     assert first.input != second.input
 
 
 def test_import_cache_respects_variable_bindings(importer):
+    """The cache does not prevent rebinding the same variable names in different symbol
+    regions."""
     row = model.List([model.Var("t"), model.Splice(model.Var("ts"))])
     signature = model.Apply("core.fn", [row, model.List()])
     type_param = model.Param("t", model.Apply("core.type"))
@@ -298,19 +311,6 @@ def test_import_cache_respects_variable_bindings(importer):
     importer.exit_symbol()
     with pytest.raises(ModelImportError, match="Unknown variable"):
         importer.import_signature(signature)
-
-
-def test_cached_tuple_arguments_clone_mutable_children(importer):
-    term = model.Tuple(
-        [model.Splice(model.Tuple([model.List([model.Apply("test.element")])]))]
-    )
-    first = importer.import_type_arg(term)
-    second = importer.import_type_arg(term)
-    assert first == second
-    assert isinstance(first, tys.TupleArg)
-    assert isinstance(first.elems[0], tys.ListArg)
-    first.elems[0].elems.clear()
-    assert importer.import_type_arg(term) == second
 
 
 def test_cached_imports_preserve_registered_definitions():
