@@ -69,6 +69,55 @@ def test_apply_escaped_name_text_roundtrip():
     assert parsed.symbol == name
 
 
+def _linked_function(
+    name: str, sources: tuple[str, ...], targets: tuple[str, ...]
+) -> model.Node:
+    signature = tys.FunctionType(
+        [tys.Bool] * len(sources), [tys.Bool] * len(targets)
+    ).to_model()
+    body = model.Region(sources=sources, targets=targets, signature=signature)
+    return model.Node(
+        model.DefineFunc(model.Symbol(name, "Public", signature=signature)),
+        regions=(body,),
+    )
+
+
+def test_import_link_groups_are_scoped_to_each_function():
+    sources = ("fanout", "fanin", "fanin", "pair", "unused_source")
+    targets = ("fanin", "fanout", "fanout", "unused_target", "pair")
+    module = model.Module(
+        model.Region(
+            kind=model.RegionKind.MODULE,
+            children=tuple(
+                _linked_function(name, sources, targets) for name in ("f", "g")
+            ),
+        )
+    )
+    [hugr] = Package.from_model(model.Package((module,))).modules
+
+    expected = []
+    for function in hugr.children(hugr.module_root):
+        source, target = hugr.children(function)
+        expected.extend(
+            (source.out(src), target.inp(dst))
+            for src, dst in [(0, 1), (0, 2), (1, 0), (2, 0), (3, 4)]
+        )
+    assert len(expected) == 10
+    assert list(hugr.links()) == expected
+
+
+@pytest.mark.parametrize("targets", [(), ("duplicate", "duplicate")])
+def test_import_rejects_links_with_no_unique_endpoint(targets: tuple[str, ...]):
+    function = _linked_function("f", ("duplicate", "duplicate"), targets)
+    module = model.Module(
+        model.Region(kind=model.RegionKind.MODULE, children=(function,))
+    )
+    with pytest.raises(
+        ModelImportError, match="Link `0_duplicate` has multiple inputs and outputs"
+    ):
+        Package.from_model(model.Package((module,)))
+
+
 @pytest.fixture
 def block_model() -> tuple[model.Package, model.Node]:
     cfg = Cfg(tys.Qubit)

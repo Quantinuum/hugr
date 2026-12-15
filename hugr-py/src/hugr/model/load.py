@@ -1,6 +1,7 @@
 """Helpers to import hugr graphs from hugr model to their python representation."""
 
 import json
+from collections import defaultdict
 from collections.abc import Generator, Iterable
 from dataclasses import dataclass, field
 from typing import cast
@@ -186,6 +187,21 @@ def _collect_meta_order_keys(node: model.Node) -> list[int]:
 SymbolName = str
 
 
+class _LinkPorts:
+    _links: defaultdict[str, list[InPort | OutPort]]
+
+    def __init__(self):
+        self._links = defaultdict(list)
+
+    def __getitem__(self, item: str):
+        return self._links[item]
+
+    def drain(self) -> dict[str, list[InPort | OutPort]]:
+        links = self._links
+        self._links = defaultdict(list)
+        return links
+
+
 class SymbolVersions:
     """Versioned bindings for a single root symbol name.
 
@@ -251,8 +267,7 @@ class ModelImport:
 
     local_vars: dict[str, "LocalVarData"]
     current_symbol: str | None
-    link_prefix: int | None
-    linked_ports: dict[str, tuple[list[InPort], list[OutPort]]]
+    _linked_ports: _LinkPorts
     static_edges: list[tuple[Node, Node]]
 
     module: model.Module
@@ -267,8 +282,7 @@ class ModelImport:
         self.module = module
         self.symbols = {}
         self.hugr = Hugr()
-        self.link_prefix = None
-        self.linked_ports = {}
+        self._linked_ports = _LinkPorts()
         self.static_edges = []
         self.fn_nodes = {}
         self.fn_calls = []
@@ -289,9 +303,12 @@ class ModelImport:
 
     def import_module(self) -> Hugr:
         """Construct the graph, resolving extensions if a registry was supplied."""
+        link_scopes: list[tuple[int, dict[str, list[InPort | OutPort]]]] = []
         for i, node in enumerate(self.module.root.children):
-            self.import_node_in_module(node, i)
-        self.link_ports()
+            self.import_node_in_module(node)
+            link_scopes.append((i, self._linked_ports.drain()))
+        for scope, linked_ports in link_scopes:
+            self.link_ports(scope, linked_ports)
         self.link_static_ports()
         self.add_module_metadata()
         return self.hugr
@@ -417,37 +434,45 @@ class ModelImport:
             self.hugr.entrypoint = node_id
         return node_id
 
-    def record_in_links(self, node: Node, links: Iterable[str]):
+    def record_in_links(self, node: Node, links: Iterable[str]) -> None:
         """Record a bunch of links entering the given Hugr Node with the given names."""
         for offset, link in enumerate(links):
-            in_port = InPort(node=node, offset=offset)
-            self.linked_ports.setdefault(f"{self.link_prefix}_{link}", ([], []))[
-                0
-            ].append(in_port)
+            self._linked_ports[link].append(InPort(node, offset))
 
-    def record_out_links(self, node: Node, links: Iterable[str]):
+    def record_out_links(self, node: Node, links: Iterable[str]) -> None:
         """Record a bunch of links exiting the given Hugr Node with the given names."""
         for offset, link in enumerate(links):
-            out_port = OutPort(node=node, offset=offset)
-            self.linked_ports.setdefault(f"{self.link_prefix}_{link}", ([], []))[
-                1
-            ].append(out_port)
+            self._linked_ports[link].append(OutPort(node, offset))
 
-    def link_ports(self):
+    def link_ports(
+        self, scope: int, linked_ports: dict[str, list[InPort | OutPort]]
+    ) -> None:
         """Add links to the Hugr according to the recorded data."""
-        for link, (in_ports, out_ports) in self.linked_ports.items():
-            match in_ports, out_ports:
-                case [[], []]:
-                    raise AssertionError
-                case _, [out_port]:
-                    for in_port in in_ports:
-                        self.hugr.add_link(out_port, in_port)
-                case [[in_port], _]:
-                    for out_port in out_ports:
-                        self.hugr.add_link(out_port, in_port)
-                case _, _:
-                    error = f"Link `{link}` has multiple inputs and outputs."
-                    raise ModelImportError(error)
+        for link, ports in linked_ports.items():
+            match ports:
+                # Fast path 1-to-1 links
+                case (
+                    [InPort() as dst, OutPort() as src]
+                    | [OutPort() as src, InPort() as dst]
+                ):
+                    self.hugr.add_link(src, dst)
+                # Fast path dangling endpoints
+                case [_]:
+                    pass
+                case _:
+                    in_ports = [port for port in ports if isinstance(port, InPort)]
+                    out_ports = [port for port in ports if isinstance(port, OutPort)]
+                    if len(out_ports) == 1:
+                        for dst in in_ports:
+                            self.hugr.add_link(out_ports[0], dst)
+                    elif len(in_ports) == 1:
+                        for src in out_ports:
+                            self.hugr.add_link(src, in_ports[0])
+                    else:
+                        error = (
+                            f"Link `{scope}_{link}` has multiple inputs and outputs."
+                        )
+                        raise ModelImportError(error)
 
     def link_static_ports(self):
         for symbol, callnode in self.fn_calls:
@@ -840,9 +865,8 @@ class ModelImport:
                 error = "Unexpected node in DFG region."
                 raise ModelImportError(error, node)
 
-    def import_node_in_module(self, node: model.Node, link_prefix: int) -> Node | None:
+    def import_node_in_module(self, node: model.Node) -> Node | None:
         """Import a model Node at the Hugr Module level."""
-        self.link_prefix = link_prefix
 
         def import_declare_func(symbol: model.Symbol) -> Node:
             f_name = _find_meta_title(node)
@@ -944,7 +968,6 @@ class ModelImport:
             case _:
                 error = "Unexpected node in module region."
                 raise ModelImportError(error, node)
-        self.link_prefix = None
         return imported_node
 
     def enter_symbol(self, symbol: model.Symbol) -> PolyFuncType:
