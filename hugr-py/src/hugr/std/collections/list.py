@@ -16,15 +16,14 @@ if TYPE_CHECKING:
 EXTENSION = _load_extension("collections.list")
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False)
 class List(tys.ExtType):
     """List type with a fixed element type."""
 
     def __init__(self, ty: tys.Type) -> None:
         ty_arg = tys.TypeTypeArg(ty)
 
-        self.type_def = EXTENSION.types["List"]
-        self.args = [ty_arg]
+        super().__init__(EXTENSION.types["List"], (ty_arg,))
 
     @property
     def ty(self) -> tys.Type:
@@ -36,22 +35,6 @@ class List(tys.ExtType):
 
     def type_bound(self) -> tys.TypeBound:
         return self.ty.type_bound()
-
-    def _resolve_used_extensions(
-        self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> List:
-        ext_type = super()._resolve_used_extensions(resolver, registry)
-
-        assert isinstance(
-            ext_type, tys.ExtType
-        ), "HUGR internal error, expected resolved type to be extension type."
-        assert (
-            ext_type.type_def == EXTENSION.types["List"]
-        ), "HUGR internal error, expected resolved type to be list."
-
-        list = List(tys.Unit)
-        list.args = ext_type.args
-        return list
 
 
 @dataclass

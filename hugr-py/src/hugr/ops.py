@@ -432,7 +432,7 @@ class AsExtOp(DataflowOp, Protocol):
         )
 
     def _inputs(self) -> tys.TypeRow:
-        return self.outer_signature().input
+        return list(self.outer_signature().input)
 
     def outer_signature(self) -> tys.FunctionType:
         return self.ext_op.outer_signature()
@@ -454,7 +454,13 @@ class AsExtOp(DataflowOp, Protocol):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        _ = self.ext_op._resolve_used_extensions(resolver, registry)
+        op = self.ext_op
+        resolved = op._resolve_used_extensions(resolver, registry)
+        if (
+            resolved.outer_signature() != op.outer_signature()
+            or resolved.args != op.args
+        ):
+            return resolved
         return self
 
 
@@ -479,7 +485,7 @@ class Custom(DataflowOp):
         )
 
     def _inputs(self) -> tys.TypeRow:
-        return self.signature.input
+        return list(self.signature.input)
 
     def outer_signature(self) -> tys.FunctionType:
         return self.signature
@@ -592,7 +598,7 @@ class ExtOp(AsExtOp):
     def _inputs(self) -> tys.TypeRow:
         if self.signature is None:
             raise IncompleteOp(self)
-        return self.signature.input
+        return list(self.signature.input)
 
     def outer_signature(self) -> tys.FunctionType:
         if self.signature is not None:
@@ -605,20 +611,12 @@ class ExtOp(AsExtOp):
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> Op:
+    ) -> ExtOp:
         resolver.register(self._op_def.get_extension())
 
-        # Signature
-        new_signature: tys.FunctionType | None = self.signature
-        if self.signature is not None:
-            resolved_sig = self.signature._resolve_used_extensions(resolver, registry)
-            assert isinstance(
-                resolved_sig, tys.FunctionType
-            ), "HUGR internal error, expected resolved signature to be function type."
-            new_signature = resolved_sig
-        else:
-            # Get extensions from the default signature in the OpDef
-            _ = self.outer_signature()._resolve_used_extensions(resolver, registry)
+        signature = self.outer_signature()
+        resolved_sig = signature._resolve_used_extensions(resolver, registry)
+        new_signature = resolved_sig if resolved_sig != signature else self.signature
 
         # Args
         new_args = [
@@ -743,7 +741,7 @@ class UnpackTuple(AsExtOp, _PartialOp):
         return super().__call__(tuple_)
 
     def _inputs(self) -> tys.TypeRow:
-        return MakeTuple(self.types).outer_signature().output
+        return list(MakeTuple(self.types).outer_signature().output)
 
     def outer_signature(self) -> tys.FunctionType:
         return MakeTuple(self.types).outer_signature().flip()
@@ -752,7 +750,7 @@ class UnpackTuple(AsExtOp, _PartialOp):
         (t,) = types
         assert isinstance(t, tys.Sum), f"Expected unary Sum, got {t}"
         (row,) = t.variant_rows
-        self._types = row
+        self._types = list(row)
 
     def __repr__(self) -> str:
         return "UnpackTuple" + (f"({self._types})" if self._types is not None else "")
@@ -792,7 +790,7 @@ class Tag(DataflowOp):
         )
 
     def _inputs(self) -> tys.TypeRow:
-        return self.sum_ty.variant_rows[self.tag]
+        return list(self.sum_ty.variant_rows[self.tag])
 
     def outer_signature(self) -> tys.FunctionType:
         return tys.FunctionType(
@@ -1387,9 +1385,9 @@ class TailLoop(DfParentOp, DataflowOp):
         (sum_, other) = tys.get_first_sum(types)
         just_ins, just_outs = sum_.variant_rows
         assert (
-            just_ins == self.just_inputs
+            list(just_ins) == self.just_inputs
         ), "First sum variant rows don't match TailLoop inputs."
-        self._just_outputs = just_outs
+        self._just_outputs = list(just_outs)
 
     def _inputs(self) -> tys.TypeRow:
         return self.just_inputs + self.rest
@@ -1637,7 +1635,7 @@ class Call(_CallOrLoad, DataflowOp):
         return "Call"
 
     def _inputs(self) -> tys.TypeRow:
-        return self.instantiation.input
+        return list(self.instantiation.input)
 
     def outer_signature(self) -> tys.FunctionType:
         return self.instantiation
