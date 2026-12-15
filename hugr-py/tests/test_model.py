@@ -276,7 +276,9 @@ def test_cached_imports_share_immutable_types(importer):
         with pytest.raises(FrozenInstanceError):
             e.ty.id = "changed"  # type: ignore[misc]
     assert isinstance(group.elems, tuple)
-    assert importer.import_type_row(signature.args[0]) is first.input
+    row = importer.import_type_row(signature.args[0])
+    assert row.pop() is box
+    assert first.input == (box,)
 
 
 def test_import_cache_respects_variable_bindings(importer):

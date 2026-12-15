@@ -281,9 +281,6 @@ class Input(DataflowOp):
 
     types: tys.TypeRow
 
-    def __post_init__(self) -> None:
-        self.types = tuple(self.types)
-
     @property
     def num_out(self) -> int:
         return len(self.types)
@@ -312,7 +309,7 @@ class Input(DataflowOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.types = tys._resolve_typerow_exts(self.types, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.types, resolver, registry)
         return self
 
 
@@ -323,10 +320,6 @@ class Output(DataflowOp, _PartialOp):
     """
 
     _types: tys.TypeRow | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        if self._types is not None:
-            self._types = tuple(self._types)
 
     @property
     def num_out(self) -> int:
@@ -352,7 +345,7 @@ class Output(DataflowOp, _PartialOp):
         return tys.FunctionType(input=self.types, output=[])
 
     def _set_in_types(self, types: tys.TypeRow) -> None:
-        self._types = tuple(types)
+        self._types = types
 
     def name(self) -> str:
         return "Output"
@@ -362,7 +355,7 @@ class Output(DataflowOp, _PartialOp):
     ) -> Op:
         if self._types is None:
             return self
-        self._types = tys._resolve_typerow_exts(self._types, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self._types, resolver, registry)
         return self
 
 
@@ -439,7 +432,7 @@ class AsExtOp(DataflowOp, Protocol):
         )
 
     def _inputs(self) -> tys.TypeRow:
-        return self.outer_signature().input
+        return list(self.outer_signature().input)
 
     def outer_signature(self) -> tys.FunctionType:
         return self.ext_op.outer_signature()
@@ -492,7 +485,7 @@ class Custom(DataflowOp):
         )
 
     def _inputs(self) -> tys.TypeRow:
-        return self.signature.input
+        return list(self.signature.input)
 
     def outer_signature(self) -> tys.FunctionType:
         return self.signature
@@ -605,7 +598,7 @@ class ExtOp(AsExtOp):
     def _inputs(self) -> tys.TypeRow:
         if self.signature is None:
             raise IncompleteOp(self)
-        return self.signature.input
+        return list(self.signature.input)
 
     def outer_signature(self) -> tys.FunctionType:
         if self.signature is not None:
@@ -661,10 +654,6 @@ class MakeTuple(AsExtOp, _PartialOp):
     _types: tys.TypeRow | None = field(default=None, repr=False)
     num_out: int = field(default=1, repr=False)
 
-    def __post_init__(self) -> None:
-        if self._types is not None:
-            self._types = tuple(self._types)
-
     @property
     def types(self) -> tys.TypeRow:
         """If set, the types of the tuple elements.
@@ -695,12 +684,10 @@ class MakeTuple(AsExtOp, _PartialOp):
         return super().__call__(*elements)
 
     def _set_in_types(self, types: tys.TypeRow) -> None:
-        self._types = tuple(types)
+        self._types = types
 
     def __repr__(self) -> str:
-        return "MakeTuple" + (
-            f"({list(self._types)})" if self._types is not None else ""
-        )
+        return "MakeTuple" + (f"({self._types})" if self._types is not None else "")
 
     def name(self) -> str:
         return "MakeTuple"
@@ -712,7 +699,7 @@ class MakeTuple(AsExtOp, _PartialOp):
 
         resolver.register(std.PRELUDE)
         if self._types is not None:
-            self._types = tys._resolve_typerow_exts(self._types, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._types, resolver, registry)
 
         return self
 
@@ -722,10 +709,6 @@ class UnpackTuple(AsExtOp, _PartialOp):
     """Operation to unpack a tuple into its elements."""
 
     _types: tys.TypeRow | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        if self._types is not None:
-            self._types = tuple(self._types)
 
     @property
     def types(self) -> tys.TypeRow:
@@ -758,7 +741,7 @@ class UnpackTuple(AsExtOp, _PartialOp):
         return super().__call__(tuple_)
 
     def _inputs(self) -> tys.TypeRow:
-        return MakeTuple(self.types).outer_signature().output
+        return list(MakeTuple(self.types).outer_signature().output)
 
     def outer_signature(self) -> tys.FunctionType:
         return MakeTuple(self.types).outer_signature().flip()
@@ -767,12 +750,10 @@ class UnpackTuple(AsExtOp, _PartialOp):
         (t,) = types
         assert isinstance(t, tys.Sum), f"Expected unary Sum, got {t}"
         (row,) = t.variant_rows
-        self._types = row
+        self._types = list(row)
 
     def __repr__(self) -> str:
-        return "UnpackTuple" + (
-            f"({list(self._types)})" if self._types is not None else ""
-        )
+        return "UnpackTuple" + (f"({self._types})" if self._types is not None else "")
 
     def name(self) -> str:
         return "UnpackTuple"
@@ -784,7 +765,7 @@ class UnpackTuple(AsExtOp, _PartialOp):
 
         resolver.register(std.PRELUDE)
         if self._types is not None:
-            self._types = tys._resolve_typerow_exts(self._types, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._types, resolver, registry)
 
         return self
 
@@ -809,7 +790,7 @@ class Tag(DataflowOp):
         )
 
     def _inputs(self) -> tys.TypeRow:
-        return self.sum_ty.variant_rows[self.tag]
+        return list(self.sum_ty.variant_rows[self.tag])
 
     def outer_signature(self) -> tys.FunctionType:
         return tys.FunctionType(
@@ -933,11 +914,6 @@ class DFG(DfParentOp, DataflowOp):
     inputs: tys.TypeRow
     _outputs: tys.TypeRow | None = field(default=None, repr=False)
 
-    def __post_init__(self) -> None:
-        self.inputs = tuple(self.inputs)
-        if self._outputs is not None:
-            self._outputs = tuple(self._outputs)
-
     @property
     def outputs(self) -> tys.TypeRow:
         """Output types of the operation.
@@ -973,7 +949,7 @@ class DFG(DfParentOp, DataflowOp):
         return self.signature
 
     def _set_out_types(self, types: tys.TypeRow) -> None:
-        self._outputs = tuple(types)
+        self._outputs = types
 
     def _inputs(self) -> tys.TypeRow:
         return self.inputs
@@ -984,9 +960,9 @@ class DFG(DfParentOp, DataflowOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.inputs = tys._resolve_typerow_exts(self.inputs, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.inputs, resolver, registry)
         if self._outputs is not None:
-            self._outputs = tys._resolve_typerow_exts(self._outputs, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._outputs, resolver, registry)
         return self
 
 
@@ -997,11 +973,6 @@ class CFG(DataflowOp):
     #: Inputs types of the operation.
     inputs: tys.TypeRow
     _outputs: tys.TypeRow | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        self.inputs = tuple(self.inputs)
-        if self._outputs is not None:
-            self._outputs = tuple(self._outputs)
 
     @property
     def outputs(self) -> tys.TypeRow:
@@ -1043,9 +1014,9 @@ class CFG(DataflowOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.inputs = tys._resolve_typerow_exts(self.inputs, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.inputs, resolver, registry)
         if self._outputs is not None:
-            self._outputs = tys._resolve_typerow_exts(self._outputs, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._outputs, resolver, registry)
         return self
 
 
@@ -1057,11 +1028,6 @@ class DataflowBlock(DfParentOp):
     inputs: tys.TypeRow
     _sum: tys.Sum | None = None
     _other_outputs: tys.TypeRow | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        self.inputs = tuple(self.inputs)
-        if self._other_outputs is not None:
-            self._other_outputs = tuple(self._other_outputs)
 
     @property
     def sum_ty(self) -> tys.Sum:
@@ -1107,7 +1073,7 @@ class DataflowBlock(DfParentOp):
     def _set_out_types(self, types: tys.TypeRow) -> None:
         (sum_, other) = tys.get_first_sum(types)
         self._sum = sum_
-        self._other_outputs = tuple(other)
+        self._other_outputs = other
 
     def _inputs(self) -> tys.TypeRow:
         return self.inputs
@@ -1116,7 +1082,7 @@ class DataflowBlock(DfParentOp):
         """The outputs passed to the nth successor of the block.
         Concatenation of the nth variant of the sum type and the other outputs.
         """
-        return (*self.sum_ty.variant_rows[n], *self.other_outputs)
+        return [*self.sum_ty.variant_rows[n], *self.other_outputs]
 
     def name(self) -> str:
         return "DataflowBlock"
@@ -1124,7 +1090,7 @@ class DataflowBlock(DfParentOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.inputs = tys._resolve_typerow_exts(self.inputs, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.inputs, resolver, registry)
         if self._sum is not None:
             resolved_sum = self._sum._resolve_used_extensions(resolver, registry)
             assert isinstance(
@@ -1132,9 +1098,8 @@ class DataflowBlock(DfParentOp):
             ), "HUGR internal error, expected resolved type to be sum."
             self._sum = resolved_sum
         if self._other_outputs is not None:
-            self._other_outputs = tys._resolve_typerow_exts(
-                self._other_outputs, resolver, registry
-            )
+            other_out = self._other_outputs
+            tys._resolve_typerow_exts_inplace(other_out, resolver, registry)
         return self
 
 
@@ -1144,10 +1109,6 @@ class ExitBlock(Op):
 
     _cfg_outputs: tys.TypeRow | None = field(default=None, repr=False)
     num_out: int = field(default=0, repr=False)
-
-    def __post_init__(self) -> None:
-        if self._cfg_outputs is not None:
-            self._cfg_outputs = tuple(self._cfg_outputs)
 
     @property
     def cfg_outputs(self) -> tys.TypeRow:
@@ -1174,9 +1135,7 @@ class ExitBlock(Op):
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
         if self._cfg_outputs is not None:
-            self._cfg_outputs = tys._resolve_typerow_exts(
-                self._cfg_outputs, resolver, registry
-            )
+            tys._resolve_typerow_exts_inplace(self._cfg_outputs, resolver, registry)
         return self
 
 
@@ -1273,11 +1232,6 @@ class Conditional(DataflowOp):
     other_inputs: tys.TypeRow
     _outputs: tys.TypeRow | None = field(default=None, repr=False)
 
-    def __post_init__(self) -> None:
-        self.other_inputs = tuple(self.other_inputs)
-        if self._outputs is not None:
-            self._outputs = tuple(self._outputs)
-
     @property
     def outputs(self) -> tys.TypeRow:
         """Outputs of the conditional, common to all cases.
@@ -1333,11 +1287,9 @@ class Conditional(DataflowOp):
         ), "HUGR internal error, expected resolved type to be sum."
         self.sum_ty = resolved_sum
 
-        self.other_inputs = tys._resolve_typerow_exts(
-            self.other_inputs, resolver, registry
-        )
+        tys._resolve_typerow_exts_inplace(self.other_inputs, resolver, registry)
         if self._outputs is not None:
-            self._outputs = tys._resolve_typerow_exts(self._outputs, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._outputs, resolver, registry)
         return self
 
 
@@ -1349,11 +1301,6 @@ class Case(DfParentOp):
     inputs: tys.TypeRow
     _outputs: tys.TypeRow | None = field(default=None, repr=False)
     num_out: int = field(default=0, repr=False)
-
-    def __post_init__(self) -> None:
-        self.inputs = tuple(self.inputs)
-        if self._outputs is not None:
-            self._outputs = tuple(self._outputs)
 
     @property
     def outputs(self) -> tys.TypeRow:
@@ -1376,7 +1323,7 @@ class Case(DfParentOp):
         raise self._invalid_port(port)
 
     def _set_out_types(self, types: tys.TypeRow) -> None:
-        self._outputs = tuple(types)
+        self._outputs = types
 
     def _inputs(self) -> tys.TypeRow:
         return self.inputs
@@ -1387,9 +1334,9 @@ class Case(DfParentOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.inputs = tys._resolve_typerow_exts(self.inputs, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.inputs, resolver, registry)
         if self._outputs is not None:
-            self._outputs = tys._resolve_typerow_exts(self._outputs, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._outputs, resolver, registry)
         return self
 
 
@@ -1404,12 +1351,6 @@ class TailLoop(DfParentOp, DataflowOp):
     #: Types that are appended to both inputs and outputs of the graph.
     rest: tys.TypeRow
     _just_outputs: tys.TypeRow | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        self.just_inputs = tuple(self.just_inputs)
-        self.rest = tuple(self.rest)
-        if self._just_outputs is not None:
-            self._just_outputs = tuple(self._just_outputs)
 
     @property
     def just_outputs(self) -> tys.TypeRow:
@@ -1438,18 +1379,18 @@ class TailLoop(DfParentOp, DataflowOp):
         )
 
     def outer_signature(self) -> tys.FunctionType:
-        return tys.FunctionType(self._inputs(), (*self.just_outputs, *self.rest))
+        return tys.FunctionType(self._inputs(), self.just_outputs + self.rest)
 
     def _set_out_types(self, types: tys.TypeRow) -> None:
-        sum_, _ = tys.get_first_sum(types)
+        (sum_, other) = tys.get_first_sum(types)
         just_ins, just_outs = sum_.variant_rows
-        assert tuple(just_ins) == tuple(
-            self.just_inputs
+        assert (
+            list(just_ins) == self.just_inputs
         ), "First sum variant rows don't match TailLoop inputs."
-        self._just_outputs = just_outs
+        self._just_outputs = list(just_outs)
 
     def _inputs(self) -> tys.TypeRow:
-        return (*self.just_inputs, *self.rest)
+        return self.just_inputs + self.rest
 
     def name(self) -> str:
         return "TailLoop"
@@ -1457,14 +1398,10 @@ class TailLoop(DfParentOp, DataflowOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.just_inputs = tys._resolve_typerow_exts(
-            self.just_inputs, resolver, registry
-        )
-        self.rest = tys._resolve_typerow_exts(self.rest, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.just_inputs, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.rest, resolver, registry)
         if self._just_outputs is not None:
-            self._just_outputs = tys._resolve_typerow_exts(
-                self._just_outputs, resolver, registry
-            )
+            tys._resolve_typerow_exts_inplace(self._just_outputs, resolver, registry)
         return self
 
 
@@ -1484,11 +1421,6 @@ class FuncDefn(DfParentOp):
     num_out: int = field(default=1, repr=False)
     #: Visibility (for linking).
     visibility: Visibility = "Private"
-
-    def __post_init__(self) -> None:
-        self.inputs = tuple(self.inputs)
-        if self._outputs is not None:
-            self._outputs = tuple(self._outputs)
 
     @property
     def outputs(self) -> tys.TypeRow:
@@ -1522,7 +1454,7 @@ class FuncDefn(DfParentOp):
         return self.signature.body
 
     def _set_out_types(self, types: tys.TypeRow) -> None:
-        self._outputs = tuple(types)
+        self._outputs = types
 
     def _inputs(self) -> tys.TypeRow:
         return self.inputs
@@ -1540,11 +1472,11 @@ class FuncDefn(DfParentOp):
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Op:
-        self.inputs = tys._resolve_typerow_exts(self.inputs, resolver, registry)
+        tys._resolve_typerow_exts_inplace(self.inputs, resolver, registry)
         for i, param in enumerate(self.params):
             self.params[i] = param._resolve_used_extensions(resolver, registry)
         if self._outputs is not None:
-            self._outputs = tys._resolve_typerow_exts(self._outputs, resolver, registry)
+            tys._resolve_typerow_exts_inplace(self._outputs, resolver, registry)
         return self
 
 
@@ -1703,7 +1635,7 @@ class Call(_CallOrLoad, DataflowOp):
         return "Call"
 
     def _inputs(self) -> tys.TypeRow:
-        return self.instantiation.input
+        return list(self.instantiation.input)
 
     def outer_signature(self) -> tys.FunctionType:
         return self.instantiation

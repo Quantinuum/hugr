@@ -76,7 +76,7 @@ def test_complex_circuit():
 
     assert len(circ.hugr) == 14
 
-    assert circ._output_op().types == (tys.Qubit, tys.Qubit, tys.Bool)
+    assert circ._output_op().types == [tys.Qubit, tys.Qubit, tys.Bool]
 
     validate(Package([circ.hugr], [QUANTUM_EXT]))
 

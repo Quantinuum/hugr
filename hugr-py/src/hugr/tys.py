@@ -7,7 +7,6 @@ and snapshot mutable inputs. Extension type definitions remain registry-owned.
 from __future__ import annotations
 
 import base64
-from collections.abc import Sequence
 from copy import copy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol, cast, runtime_checkable
@@ -26,7 +25,7 @@ from hugr.utils import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
     from semver import Version
 
@@ -181,18 +180,18 @@ class Type(Protocol):
         return self
 
 
-#: Read-only sequence of types. Built-in signatures and operations store tuples.
-TypeRow = Sequence[Type]
+#: Row of types.
+TypeRow = list[Type]
 
 
-def _resolve_typerow_exts(
+def _resolve_typerow_exts_inplace(
     row: TypeRow,
     resolver: UsedExtensionResolver,
     registry: ExtensionRegistry | None = None,
-) -> tuple[Type, ...]:
+) -> None:
     """Resolve the extensions required to define a row of types.
 
-    Returns the resolved row without modifying the original.
+    Modifies the row in-place to resolve opaque types.
 
     Args:
         row: The row of types.
@@ -203,16 +202,12 @@ def _resolve_typerow_exts(
     Example:
         >>> from hugr.ext import UsedExtensionResolver
         >>> _resolver = UsedExtensionResolver()
-        >>> _ = _resolve_typerow_exts((Qubit, USize()), _resolver)
+        >>> _resolve_typerow_exts_inplace([Qubit, USize()], _resolver)
         >>> _resolver.result().ids()
         {'prelude'}
     """
-    resolved = tuple(ty._resolve_used_extensions(resolver, registry) for ty in row)
-    if type(row) is tuple and all(
-        new is old for new, old in zip(resolved, row, strict=True)
-    ):
-        return row
-    return resolved
+    for i, ty in enumerate(row):
+        row[i] = ty._resolve_used_extensions(resolver, registry)
 
 
 # --------------------------------------------
@@ -741,7 +736,7 @@ class Sum(Type):
     the index of the row.
     """
 
-    variant_rows: Sequence[TypeRow]
+    variant_rows: Sequence[Sequence[Type]]
 
     def __post_init__(self) -> None:
         if type(self.variant_rows) is not tuple or any(
@@ -1049,8 +1044,8 @@ class Alias(Type):
 class FunctionType(Type):
     """A function type, defined by input and output types."""
 
-    input: TypeRow
-    output: TypeRow
+    input: Sequence[Type]
+    output: Sequence[Type]
 
     def __post_init__(self) -> None:
         if type(self.input) is not tuple:
@@ -1078,7 +1073,7 @@ class FunctionType(Type):
         return cls(input=(), output=())
 
     @classmethod
-    def endo(cls, tys: TypeRow) -> FunctionType:
+    def endo(cls, tys: Sequence[Type]) -> FunctionType:
         """Function type with the same input and output types.
 
         Example:

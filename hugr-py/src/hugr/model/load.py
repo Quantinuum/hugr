@@ -469,11 +469,11 @@ class ModelImport:
         signature = self.import_signature(region.signature)
 
         input_node = self.hugr.add_node(
-            Input(signature.input), parent=parent, num_outs=len(signature.input)
+            Input(list(signature.input)), parent=parent, num_outs=len(signature.input)
         )
         self.record_out_links(input_node, region.sources)
 
-        output_node = self.hugr.add_node(Output(signature.output), parent=parent)
+        output_node = self.hugr.add_node(Output(list(signature.output)), parent=parent)
         self.record_in_links(output_node, region.targets)
 
         order_data = _find_meta_order_region(region)
@@ -523,7 +523,7 @@ class ModelImport:
         # region signature preserves the split between the sum and shared row.
         block_node = self.add_node(
             block,
-            DataflowBlock(signature.input, sum_ty, other_outputs),
+            DataflowBlock(list(signature.input), sum_ty, other_outputs),
             parent,
         )
         # 2. Import the dataflow region:
@@ -546,7 +546,7 @@ class ModelImport:
         self.import_block(entry_block, parent)
 
         # 2. Create the exit node:
-        exit_node = self.hugr.add_node(ExitBlock(signature.output), parent)
+        exit_node = self.hugr.add_node(ExitBlock(list(signature.output)), parent)
         self.record_in_links(exit_node, region.targets)
 
         # 3. Import the other blocks:
@@ -571,7 +571,7 @@ class ModelImport:
                     error = "DFG node expects a dataflow region."
                     raise ModelImportError(error, node)
             node_id = self.add_node(
-                node, DFG(signature.input, signature.output), parent
+                node, DFG(list(signature.input), list(signature.output)), parent
             )
             self.import_dfg_region(body, node_id)
             return node_id
@@ -766,7 +766,7 @@ class ModelImport:
                     error = "CFG node expects a control-flow region."
                     raise ModelImportError(error, node)
             node_id = self.add_node(
-                node, CFG(signature.input, signature.output), parent
+                node, CFG(list(signature.input), list(signature.output)), parent
             )
             self.import_cfg_region(body, signature, node_id)
             return node_id
@@ -810,8 +810,8 @@ class ModelImport:
                 case_signature = self.import_signature(case_body.signature)
                 case_id = self.hugr.add_node(
                     Case(
-                        inputs=case_signature.input,
-                        _outputs=case_signature.output,
+                        inputs=list(case_signature.input),
+                        _outputs=list(case_signature.output),
                     ),
                     node_id,
                 )
@@ -870,8 +870,8 @@ class ModelImport:
                 node,
                 FuncDefn(
                     f_name=f_name,
-                    inputs=signature.body.input,
-                    _outputs=signature.body.output,
+                    inputs=list(signature.body.input),
+                    _outputs=list(signature.body.output),
                     params=list(signature.params),
                     visibility=symbol.visibility,
                 ),
@@ -1098,12 +1098,12 @@ class ModelImport:
         match term:
             case model.Apply("core.fn", [inputs, outputs]):
                 return FunctionType(
-                    self.import_type_row(inputs), self.import_type_row(outputs)
+                    self._import_type_row(inputs), self._import_type_row(outputs)
                 )
             case model.Apply("core.adt", [variants]):
                 return Sum(
                     tuple(
-                        self.import_type_row(variant)
+                        self._import_type_row(variant)
                         for variant in _import_closed_list(variants)
                     )
                 )
@@ -1129,8 +1129,10 @@ class ModelImport:
                 error = "Failed to import Type."
                 raise ModelImportError(error, term)
 
-    def import_type_row(self, term: model.Term) -> tuple[Type, ...]:
-        """Import a shared, immutable type row from a model term."""
+    def import_type_row(self, term: model.Term) -> list[Type]:
+        return list(self._import_type_row(term))
+
+    def _import_type_row(self, term: model.Term) -> tuple[Type, ...]:
         cached = self._type_rows.get(id(term))
         if cached is not None:
             return cached[1]

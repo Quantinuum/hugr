@@ -70,7 +70,7 @@ class Cfg(ParentBuilder[ops.CFG], AbstractContextManager):
     Examples:
         >>> cfg = Cfg(tys.Bool, tys.Unit)
         >>> cfg.parent_op
-        CFG(inputs=(Bool, Unit))
+        CFG(inputs=[Bool, Unit])
     """
 
     #: The HUGR instance this CFG is part of.
@@ -82,9 +82,10 @@ class Cfg(ParentBuilder[ops.CFG], AbstractContextManager):
     exit: Node
 
     def __init__(self, *input_types: Type) -> None:
-        root_op = ops.CFG(inputs=input_types)
+        input_types_lst = list(input_types)
+        root_op = ops.CFG(inputs=input_types_lst)
         hugr = Hugr(root_op)
-        self._init_impl(hugr, hugr.entrypoint, input_types)
+        self._init_impl(hugr, hugr.entrypoint, input_types_lst)
 
     def _init_impl(
         self: Cfg, hugr: Hugr, entrypoint: Node, input_types: TypeRow
@@ -125,7 +126,7 @@ class Cfg(ParentBuilder[ops.CFG], AbstractContextManager):
             >>> hugr = Hugr()
             >>> cfg = Cfg.new_nested([tys.Bool], hugr)
             >>> cfg.parent_op
-            CFG(inputs=(Bool,))
+            CFG(inputs=[Bool])
         """
         new = cls.__new__(cls)
         root = hugr.add_node(
@@ -182,7 +183,7 @@ class Cfg(ParentBuilder[ops.CFG], AbstractContextManager):
                     b.set_single_succ_outputs(*b.inputs())
         """
         new_block = Block.new_nested(
-            ops.DataflowBlock(input_types),
+            ops.DataflowBlock(list(input_types)),
             self.hugr,
             self.parent_node,
         )
@@ -254,9 +255,9 @@ class Cfg(ParentBuilder[ops.CFG], AbstractContextManager):
         src = src.out_port()
         self.hugr.add_link(src, self.exit.inp(0))
 
-        out_types = tuple(self._nth_outputs(src))
+        out_types = self._nth_outputs(src)
         if self._exit_op._cfg_outputs is not None:
-            if tuple(self._exit_op._cfg_outputs) != out_types:
+            if self._exit_op._cfg_outputs != out_types:
                 raise MismatchedExit(src.node.idx)
         else:
             self._exit_op._cfg_outputs = out_types

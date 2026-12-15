@@ -422,7 +422,7 @@ def test_recursive_function(snapshot) -> None:
     mod = Module()
 
     f_recursive = mod.define_function("recurse", [tys.Qubit])
-    f_recursive.declare_outputs((tys.Qubit,))
+    f_recursive.declare_outputs([tys.Qubit])
     call = f_recursive.call(f_recursive, f_recursive.input_node[0])
     f_recursive.set_outputs(call)
 
