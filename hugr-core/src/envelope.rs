@@ -407,8 +407,7 @@ pub(crate) mod test {
             Extension::new(ExtensionId::new_unchecked("test-v1"), Version::new(1, 2, 3));
 
         // Create a registry with the test extensions
-        let registry =
-            ExtensionRegistry::new([Arc::new(test_ext_v0.clone()), Arc::new(test_ext_v1.clone())]);
+        let registry = ExtensionRegistry::new([Arc::new(test_ext_v0), Arc::new(test_ext_v1)]);
         let mut hugr = package.modules.remove(0);
 
         // No metadata - should pass
