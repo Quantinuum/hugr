@@ -1,6 +1,6 @@
 use pyo3::{
     Bound, PyAny, PyResult, Python,
-    types::{PyAnyMethods, PyModule},
+    types::{PyAnyMethods, PyModule, PyTuple},
 };
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -71,6 +71,7 @@ impl<'ast, 'py> PythonExport<'ast, 'py> {
             .iter()
             .map(|m| self.module(m))
             .collect::<PyResult<Vec<_>>>()?;
+        let modules = PyTuple::new(self.module.py(), modules)?;
         self.class("Package")?.call1((modules,))
     }
 
@@ -114,12 +115,20 @@ impl<'ast, 'py> PythonExport<'ast, 'py> {
         Ok(object)
     }
 
-    fn terms(&mut self, terms: &'ast [Term]) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        terms.iter().map(|term| self.term(term)).collect()
+    fn terms(&mut self, terms: &'ast [Term]) -> PyResult<Bound<'py, PyTuple>> {
+        let terms = terms
+            .iter()
+            .map(|term| self.term(term))
+            .collect::<PyResult<Vec<_>>>()?;
+        PyTuple::new(self.module.py(), terms)
     }
 
-    fn parts(&mut self, parts: &'ast [SeqPart]) -> PyResult<Vec<Bound<'py, PyAny>>> {
-        parts.iter().map(|part| self.seq_part(part)).collect()
+    fn parts(&mut self, parts: &'ast [SeqPart]) -> PyResult<Bound<'py, PyTuple>> {
+        let parts = parts
+            .iter()
+            .map(|part| self.seq_part(part))
+            .collect::<PyResult<Vec<_>>>()?;
+        PyTuple::new(self.module.py(), parts)
     }
 
     /// Convert a sequence item or splice.
@@ -150,6 +159,7 @@ impl<'ast, 'py> PythonExport<'ast, 'py> {
             .iter()
             .map(|p| self.param(p))
             .collect::<PyResult<Vec<_>>>()?;
+        let params = PyTuple::new(self.module.py(), params)?;
         let constraints = self.terms(&symbol.constraints)?;
         let signature = self.term(&symbol.signature)?;
         let version = version_into_python(symbol.version.as_ref(), self.module.py())?;
@@ -212,16 +222,13 @@ impl<'ast, 'py> PythonExport<'ast, 'py> {
             .iter()
             .map(|r| self.region(r))
             .collect::<PyResult<Vec<_>>>()?;
+        let regions = PyTuple::new(self.module.py(), regions)?;
+        let inputs = PyTuple::new(self.module.py(), node.inputs.iter())?;
+        let outputs = PyTuple::new(self.module.py(), node.outputs.iter())?;
         let meta = self.terms(&node.meta)?;
         let signature = self.optional_term(&node.signature)?;
-        self.class("Node")?.call1((
-            operation,
-            node.inputs.as_ref(),
-            node.outputs.as_ref(),
-            regions,
-            meta,
-            signature,
-        ))
+        self.class("Node")?
+            .call1((operation, inputs, outputs, regions, meta, signature))
     }
 
     /// Convert a region.
@@ -231,16 +238,13 @@ impl<'ast, 'py> PythonExport<'ast, 'py> {
             .iter()
             .map(|n| self.node(n))
             .collect::<PyResult<Vec<_>>>()?;
+        let children = PyTuple::new(self.module.py(), children)?;
+        let sources = PyTuple::new(self.module.py(), region.sources.iter())?;
+        let targets = PyTuple::new(self.module.py(), region.targets.iter())?;
         let meta = self.terms(&region.meta)?;
         let signature = self.optional_term(&region.signature)?;
-        self.class("Region")?.call1((
-            region.kind,
-            region.sources.as_ref(),
-            region.targets.as_ref(),
-            children,
-            meta,
-            signature,
-        ))
+        self.class("Region")?
+            .call1((region.kind, sources, targets, children, meta, signature))
     }
 }
 
