@@ -50,7 +50,7 @@ derive_more = "2.1.1"
 downcast-rs = "2.0.2"
 enum_dispatch = "0.3.11"
 html-escape = "0.3.1"
-itertools = "0.15.0"
+itertools = "0.16.0"
 jsonschema = { version = "0.64.1", default-features = false }
 pastey = "0.2.3"
 proptest = "1.11.0"
