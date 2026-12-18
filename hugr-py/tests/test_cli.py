@@ -8,6 +8,7 @@ from hugr import cli, tys
 from hugr.build import Dfg, Module
 from hugr.ext import Extension
 from hugr.package import Package
+from hugr.std.prelude import USize
 
 from .serialization.test_extension import EXAMPLE
 
@@ -147,7 +148,7 @@ def test_describe_json_with_packaged_extensions(hugr_with_extension_bytes: bytes
 def hugr_using_ext() -> bytes:
     """A simple HUGR package that uses an extension, but doesn't package it."""
     ext = Extension.from_json(EXAMPLE)
-    u_t = tys.USize()
+    u_t = USize()
     op = ext.get_op("New").instantiate(
         [u_t.type_arg()], concrete_signature=tys.FunctionType([u_t], [])
     )

@@ -5,6 +5,7 @@ from hugr.build.cond_loop import Conditional, ConditionalError, TailLoop
 from hugr.build.dfg import Dfg
 from hugr.package import Package
 from hugr.std.int import INT_T, IntVal
+from hugr.std.prelude import USize
 
 from .conftest import QUANTUM_EXT, H, Measure, validate
 
@@ -138,7 +139,7 @@ def test_complex_tail_loop() -> None:
 
 def test_conditional_bug() -> None:
     # bug with case ordering https://github.com/CQCL/hugr/issues/1596
-    cond = Conditional(tys.Either([tys.USize()], [tys.Unit]), [])
+    cond = Conditional(tys.Either([USize()], [tys.Unit]), [])
     with cond.add_case(1) as case:
         case.set_outputs()
     with cond.add_case(0) as case:
