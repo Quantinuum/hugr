@@ -698,17 +698,24 @@ class ModelImport:
                             return loadfunc_node
                     k: Value
                     match args:
-                        # If we're given a type, we should consider it when importing
-                        # a value, so that we can raise an error if the term doesn't
-                        # match.
+                        # When given a type for the const (i.e. when there are two
+                        # arguments), we should use the type to inform how we load
+                        # the value. For now, we only do this if the type is
+                        # simple and the value is a literal.
+                        #
+                        # We can infer these cases for string or float literals,
+                        # but we should complain about something like:
+                        # ```
+                        # ((core.load_const prelude.usize 42) [] [x]
+                        #  (signature (core.fn [] [arithmetic.int.types.int 3])))
+                        # ```
                         case [model.Apply(symbol=ty, args=[]), model.Literal(v)]:
                             val_or_none = try_load_const_val(ty, v)
-                            if val_or_none is not None:
-                                k = val_or_none
-                            else:
+                            if val_or_none is None:
                                 err = f"Unexpected const `{v}` for type `{ty}`"  # type: ignore[str-bytes-safe]
                                 raise ModelImportError(err, node)
-                        case [ty, v]:
+                            k = val_or_none
+                        case [_ty, v]:
                             k = self.import_value(value)
                             if self.registry is not None:
                                 k._resolve_used_extensions_inplace(

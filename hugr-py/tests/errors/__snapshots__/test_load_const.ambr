@@ -17,3 +17,23 @@
   ```
   '''
 # ---
+# name: test_wrong_type
+  '''
+  Unexpected const `42` for type `prelude.string`
+  Error caused by node:
+  ```
+  ((core.load_const prelude.string 42) [] [%0]
+    (signature (core.fn [] [prelude.string])))
+  ```
+  '''
+# ---
+# name: test_wrong_type2
+  '''
+  Unexpected const `42` for type `prelude.string`
+  Error caused by node:
+  ```
+  ((core.load_const prelude.string 42) [] [%0]
+    (signature (core.fn [] [prelude.usize])))
+  ```
+  '''
+# ---
