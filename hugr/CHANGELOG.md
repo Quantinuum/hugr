@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.32.0](https://github.com/Quantinuum/hugr/compare/hugr-v0.31.1...hugr-v0.32.0) - 2026-12-18
+
+### Bug Fixes
+
+- Fold ipow with exponents above u32::MAX ([#3392](https://github.com/Quantinuum/hugr/pull/3392))
+- Bump portgraph; fix convexity checking by using supplied node set directly ([#3369](https://github.com/Quantinuum/hugr/pull/3369))
+- [**breaking**] remove 'impl Clone for Extension' due to back/weak-ref wormhole ([#3422](https://github.com/Quantinuum/hugr/pull/3422))
+
 ## [0.31.1](https://github.com/Quantinuum/hugr/compare/hugr-v0.31.0...hugr-v0.31.1) - 2026-11-23
 
 ### Bug Fixes
