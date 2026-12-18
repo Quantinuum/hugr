@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.19.0](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.10...hugr-py-v0.19.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* We now check that the number of args in a `load_const` cell is either 1 or 2. The old code would allow anything as long as the last argument is the value to load
+* Removes the BiMap dataclass deprecated since 0.18.5
+
+### Bug Fixes
+
+* Loading of strings and usize values ([#3419](https://github.com/Quantinuum/hugr/issues/3419)) ([69de7a0](https://github.com/Quantinuum/hugr/commit/69de7a0cbaa46186a11608ca3ca4198a88b45924))
+
+
+### Code Refactoring
+
+* Remove deprecated BiMap dataclass ([#3397](https://github.com/Quantinuum/hugr/issues/3397)) ([49ed3ca](https://github.com/Quantinuum/hugr/commit/49ed3cade4e7ba592c7d9f827b7c2fd271473091))
+
 ## [0.18.10](https://github.com/Quantinuum/hugr/compare/hugr-py-v0.18.9...hugr-py-v0.18.10) (2026-12-14)
 
 
