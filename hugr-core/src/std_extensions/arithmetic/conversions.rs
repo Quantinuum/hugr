@@ -17,7 +17,7 @@ use crate::types::TypeArg;
 
 use super::float_types::float64_type;
 use super::int_types::{get_log_width, int_tv};
-mod const_fold;
+
 /// The extension identifier.
 pub const EXTENSION_ID: ExtensionId = ExtensionId::new_unchecked("arithmetic.conversions");
 /// Extension version.
@@ -98,10 +98,6 @@ impl MakeOpDef for ConvertOpDef {
             }
         }
         .to_string()
-    }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        const_fold::set_fold(self, def);
     }
 }
 
@@ -207,14 +203,6 @@ impl HasDef for ConvertOpType {
 
 #[cfg(test)]
 mod test {
-    use rstest::rstest;
-    use strum::IntoEnumIterator;
-
-    use crate::IncomingPort;
-    use crate::extension::prelude::ConstUsize;
-    use crate::ops::constant::CustomSerialized;
-    use crate::ops::{OpTrait, OpType, Value};
-    use crate::std_extensions::arithmetic::int_types::ConstInt;
 
     use super::*;
 
@@ -245,83 +233,5 @@ mod test {
             ConvertOpDef::from_op(&ext_op).unwrap(),
             ConvertOpDef::itobool
         );
-    }
-
-    #[rstest]
-    #[case::itobool_false(ConvertOpDef::itobool.without_log_width(), &[ConstInt::new_u(0, 0).unwrap().into()], &[Value::false_val()])]
-    #[case::itobool_true(ConvertOpDef::itobool.without_log_width(), &[ConstInt::new_u(0, 1).unwrap().into()], &[Value::true_val()])]
-    #[case::ifrombool_false(ConvertOpDef::ifrombool.without_log_width(), &[Value::false_val()], &[ConstInt::new_u(0, 0).unwrap().into()])]
-    #[case::ifrombool_true(ConvertOpDef::ifrombool.without_log_width(), &[Value::true_val()], &[ConstInt::new_u(0, 1).unwrap().into()])]
-    #[case::itousize(ConvertOpDef::itousize.without_log_width(), &[ConstInt::new_u(6, 42).unwrap().into()], &[ConstUsize::new(42).into()])]
-    #[case::ifromusize(ConvertOpDef::ifromusize.without_log_width(), &[ConstUsize::new(42).into()], &[ConstInt::new_u(6, 42).unwrap().into()])]
-    fn convert_fold(
-        #[case] op: ConvertOpType,
-        #[case] inputs: &[Value],
-        #[case] outputs: &[Value],
-    ) {
-        use crate::ops::Value;
-
-        let consts: Vec<(IncomingPort, Value)> = inputs
-            .iter()
-            .enumerate()
-            .map(|(i, v)| (i.into(), v.clone()))
-            .collect();
-
-        let res = op
-            .to_extension_op()
-            .unwrap()
-            .constant_fold(&consts)
-            .unwrap();
-
-        for (i, expected) in outputs.iter().enumerate() {
-            let res_val: &Value = &res.get(i).unwrap().1;
-
-            assert_eq!(res_val, expected);
-        }
-    }
-
-    /// Check that opaque constants don't cause panics when they fail to be folded.
-    #[rstest]
-    fn convert_opaque_fold() {
-        for opdef in ConvertOpDef::iter() {
-            let requires_log_width = !opdef
-                .signature()
-                .poly_func_type()
-                .unwrap()
-                .params()
-                .is_empty();
-
-            let op = if requires_log_width {
-                opdef.with_log_width(5)
-            } else {
-                opdef.without_log_width()
-            };
-            let optype = OpType::from(op.clone());
-            let sig = optype.dataflow_signature().unwrap();
-
-            let consts: Vec<_> = sig
-                .input
-                .iter()
-                .enumerate()
-                .map(|(i, typ)| {
-                    let port: IncomingPort = i.into();
-                    let val = Value::extension(CustomSerialized::new(
-                        typ.clone(),
-                        format!("opaque{i}").into(),
-                    ));
-                    (port, val)
-                })
-                .collect();
-
-            let res = op.to_extension_op().unwrap().constant_fold(&consts);
-
-            // Nothing got folded.
-            assert_eq!(
-                res,
-                None,
-                "folding should fail on opaque constants for {}",
-                opdef.opdef_id()
-            );
-        }
     }
 }

@@ -1,7 +1,5 @@
 //! List type and operations.
 
-mod list_fold;
-
 use std::hash::{Hash, Hasher};
 
 use std::str::FromStr;
@@ -296,10 +294,6 @@ impl MakeOpDef for ListOp {
         }
         .into()
     }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        list_fold::set_fold(self, def);
-    }
 }
 
 /// Extension for list operations.
@@ -395,17 +389,13 @@ impl ListOpInst {
 #[cfg(test)]
 mod test {
     use rstest::rstest;
-    use strum::IntoEnumIterator;
 
-    use crate::extension::prelude::{
-        ConstUsize, const_fail_tuple, const_none, const_ok_tuple, const_some_tuple, qb_t, usize_t,
-    };
+    use crate::extension::prelude::{ConstUsize, qb_t, usize_t};
     use crate::ops::OpTrait;
     use crate::ops::constant::CustomSerialized;
     use crate::std_extensions::arithmetic::float_types::{ConstF64, float64_type};
-    use crate::type_row;
+
     use crate::types::TypeRow;
-    use crate::{IncomingPort, PortIndex};
 
     use super::*;
 
@@ -484,118 +474,5 @@ mod test {
 
         assert_eq!(push_sig.input(), &both_row);
         assert_eq!(push_sig.output(), &just_list_row);
-    }
-
-    /// Values used in the `list_fold` test cases.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    enum TestVal {
-        Idx(usize),
-        List(Vec<usize>),
-        Elem(usize),
-        Some(Vec<TestVal>),
-        None(TypeRow),
-        Ok(Vec<TestVal>, TypeRow),
-        Err(TypeRow, Vec<TestVal>),
-    }
-
-    impl TestVal {
-        fn to_value(&self) -> Value {
-            match self {
-                TestVal::Idx(i) => Value::extension(ConstUsize::new(*i as u64)),
-                TestVal::Elem(e) => Value::extension(ConstUsize::new(*e as u64)),
-                TestVal::List(l) => {
-                    let elems = l
-                        .iter()
-                        .map(|&i| Value::extension(ConstUsize::new(i as u64)))
-                        .collect();
-                    Value::extension(ListValue(elems, usize_t()))
-                }
-                TestVal::Some(l) => {
-                    let elems = l.iter().map(TestVal::to_value);
-                    const_some_tuple(elems)
-                }
-                TestVal::None(tr) => const_none(tr.clone()),
-                TestVal::Ok(l, tr) => {
-                    let elems = l.iter().map(TestVal::to_value);
-                    const_ok_tuple(elems, tr.clone())
-                }
-                TestVal::Err(tr, l) => {
-                    let elems = l.iter().map(TestVal::to_value);
-                    const_fail_tuple(elems, tr.clone())
-                }
-            }
-        }
-    }
-
-    #[rstest]
-    #[case::pop(ListOp::pop, &[TestVal::List(vec![77,88, 42])], &[TestVal::List(vec![77,88]), TestVal::Some(vec![TestVal::Elem(42)])])]
-    #[case::pop_empty(ListOp::pop, &[TestVal::List(vec![])], &[TestVal::List(vec![]), TestVal::None(vec![usize_t()].into())])]
-    #[case::push(ListOp::push, &[TestVal::List(vec![77,88]), TestVal::Elem(42)], &[TestVal::List(vec![77,88,42])])]
-    #[case::set(ListOp::set, &[TestVal::List(vec![77,88,42]), TestVal::Idx(1), TestVal::Elem(99)], &[TestVal::List(vec![77,99,42]), TestVal::Ok(vec![TestVal::Elem(88)], vec![usize_t()].into())])]
-    #[case::set_invalid(ListOp::set, &[TestVal::List(vec![77,88,42]), TestVal::Idx(123), TestVal::Elem(99)], &[TestVal::List(vec![77,88,42]), TestVal::Err(vec![usize_t()].into(), vec![TestVal::Elem(99)])])]
-    #[case::get(ListOp::get, &[TestVal::List(vec![77,88,42]), TestVal::Idx(1)], &[TestVal::Some(vec![TestVal::Elem(88)])])]
-    #[case::get_invalid(ListOp::get, &[TestVal::List(vec![77,88,42]), TestVal::Idx(99)], &[TestVal::None(vec![usize_t()].into())])]
-    #[case::insert(ListOp::insert, &[TestVal::List(vec![77,88,42]), TestVal::Idx(1), TestVal::Elem(99)], &[TestVal::List(vec![77,99,88,42]), TestVal::Ok(vec![], vec![usize_t()].into())])]
-    #[case::insert_invalid(ListOp::insert, &[TestVal::List(vec![77,88,42]), TestVal::Idx(52), TestVal::Elem(99)], &[TestVal::List(vec![77,88,42]), TestVal::Err(type_row![Type::UNIT], vec![TestVal::Elem(99)])])]
-    #[case::length(ListOp::length, &[TestVal::List(vec![77,88,42])], &[TestVal::Elem(3)])]
-    fn list_fold(#[case] op: ListOp, #[case] inputs: &[TestVal], #[case] outputs: &[TestVal]) {
-        let consts: Vec<_> = inputs
-            .iter()
-            .enumerate()
-            .map(|(i, x)| (i.into(), x.to_value()))
-            .collect();
-
-        let res = op
-            .with_type(usize_t())
-            .to_extension_op()
-            .unwrap()
-            .constant_fold(&consts)
-            .unwrap();
-
-        for (i, expected) in outputs.iter().enumerate() {
-            let expected = expected.to_value();
-            let res_val = res
-                .iter()
-                .find(|(port, _)| port.index() == i)
-                .unwrap()
-                .1
-                .clone();
-
-            assert_eq!(res_val, expected);
-        }
-    }
-
-    /// Check that opaque constants don't cause panics when they fail to be folded.
-    #[rstest]
-    fn list_opaque_fold() {
-        for opdef in ListOp::iter() {
-            let op = opdef.with_type(usize_t());
-            let optype = op.clone().to_extension_op().unwrap();
-            let sig = optype.dataflow_signature().unwrap();
-
-            let consts: Vec<_> = sig
-                .input
-                .iter()
-                .enumerate()
-                .map(|(i, typ)| {
-                    let port: IncomingPort = i.into();
-                    let val = Value::extension(CustomSerialized::new(
-                        typ.clone(),
-                        format!("opaque{i}").into(),
-                    ));
-                    (port, val)
-                })
-                .collect();
-
-            let res = op.to_extension_op().unwrap().constant_fold(&consts);
-
-            // Nothing got folded.
-            assert_eq!(
-                res,
-                None,
-                "folding should fail on opaque constants for {}",
-                opdef.opdef_id()
-            );
-        }
     }
 }

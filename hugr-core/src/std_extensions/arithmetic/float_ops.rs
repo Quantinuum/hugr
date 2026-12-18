@@ -5,17 +5,13 @@ use std::sync::{Arc, LazyLock, Weak};
 use strum::{EnumIter, EnumString, IntoStaticStr};
 
 use super::float_types::float64_type;
-use crate::{
-    Extension,
-    extension::{
-        ExtensionId, OpDef, SignatureFunc,
-        prelude::{bool_t, string_type},
-        simple_op::{MakeOpDef, MakeRegisteredOp, OpLoadError},
-    },
-    ops::OpName,
-    types::Signature,
+use crate::extension::{
+    ExtensionId, OpDef, SignatureFunc,
+    prelude::{bool_t, string_type},
+    simple_op::{MakeOpDef, MakeRegisteredOp, OpLoadError},
 };
-mod const_fold;
+use crate::{Extension, ops::OpName, types::Signature};
+
 /// The extension identifier.
 pub const EXTENSION_ID: ExtensionId = ExtensionId::new_unchecked("arithmetic.float");
 /// Extension version.
@@ -109,10 +105,6 @@ impl MakeOpDef for FloatOps {
         }
         .to_string()
     }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        const_fold::set_fold(self, def);
-    }
 }
 
 /// Extension for basic float operations.
@@ -134,13 +126,6 @@ impl MakeRegisteredOp for FloatOps {
 
 #[cfg(test)]
 mod test {
-    use crate::IncomingPort;
-    use crate::ops::Value;
-    use crate::ops::constant::CustomSerialized;
-    use crate::ops::{OpTrait, OpType};
-    use cgmath::AbsDiffEq;
-    use rstest::rstest;
-    use strum::IntoEnumIterator;
 
     use super::*;
 
@@ -151,76 +136,6 @@ mod test {
         assert_eq!(r.types().count(), 0);
         for (name, _) in r.operations() {
             assert!(name.as_str().starts_with('f'));
-        }
-    }
-
-    #[rstest]
-    #[case::fadd(FloatOps::fadd, &[0.1, 0.2], &[0.30000000000000004])]
-    #[case::fsub(FloatOps::fsub, &[1., 2.], &[-1.])]
-    #[case::fneg(FloatOps::fneg, &[42.42], &[-42.42])]
-    #[case::fmul(FloatOps::fmul, &[2., 3.], &[6.])]
-    #[case::fdiv(FloatOps::fdiv, &[7., 2.], &[3.5])]
-    #[case::fpow(FloatOps::fpow, &[0.5, 3.], &[0.125])]
-    #[case::ffloor(FloatOps::ffloor, &[42.42], &[42.])]
-    #[case::fceil(FloatOps::fceil, &[42.42], &[43.])]
-    #[case::fround(FloatOps::fround, &[42.42], &[42.])]
-    fn float_fold(#[case] op: FloatOps, #[case] inputs: &[f64], #[case] outputs: &[f64]) {
-        use crate::ops::Value;
-        use crate::std_extensions::arithmetic::float_types::ConstF64;
-
-        let consts: Vec<_> = inputs
-            .iter()
-            .enumerate()
-            .map(|(i, &x)| (i.into(), Value::extension(ConstF64::new(x))))
-            .collect();
-
-        let res = op
-            .to_extension_op()
-            .unwrap()
-            .constant_fold(&consts)
-            .unwrap();
-
-        for (i, expected) in outputs.iter().enumerate() {
-            let res_val: f64 = res
-                .get(i)
-                .unwrap()
-                .1
-                .get_custom_value::<ConstF64>()
-                .expect("This function assumes all incoming constants are floats.")
-                .value();
-
-            assert!(
-                res_val.abs_diff_eq(expected, f64::EPSILON),
-                "expected {expected:?}, got {res_val:?}"
-            );
-        }
-    }
-
-    /// Check that opaque constants don't cause panics when they fail to be folded.
-    #[rstest]
-    fn float_opaque_fold() {
-        for op in FloatOps::iter() {
-            let optype = OpType::from(op);
-            let sig = optype.dataflow_signature().unwrap();
-
-            let consts: Vec<_> = sig
-                .input
-                .iter()
-                .enumerate()
-                .map(|(i, typ)| {
-                    let port: IncomingPort = i.into();
-                    let val = Value::extension(CustomSerialized::new(
-                        typ.clone(),
-                        format!("opaque{i}").into(),
-                    ));
-                    (port, val)
-                })
-                .collect();
-
-            let res = op.to_extension_op().unwrap().constant_fold(&consts);
-
-            // Nothing got folded.
-            assert_eq!(res, None);
         }
     }
 }
