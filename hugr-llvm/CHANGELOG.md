@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.32.0](https://github.com/Quantinuum/hugr/compare/hugr-llvm-v0.31.1...hugr-llvm-v0.32.0) - 2026-12-18
+
+### Bug Fixes
+
+- Honour ABI alignment of array elements ([#3384](https://github.com/Quantinuum/hugr/pull/3384))
+- Match LLVM float inequality lowering to WebAssembly semantics ([#3409](https://github.com/Quantinuum/hugr/pull/3409))
+
+### New Features
+
+- Lower `fabs`, `fceil`, `ffloor` to LLVM intrinsics ([#3357](https://github.com/Quantinuum/hugr/pull/3357))
+
 ## [0.31.1](https://github.com/Quantinuum/hugr/compare/hugr-llvm-v0.31.0...hugr-llvm-v0.31.1) - 2026-11-23
 
 ### Documentation
