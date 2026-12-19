@@ -113,8 +113,8 @@ pub use semver::Version;
 use semver::{Comparator, Op as SemverOp};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::cell::UnsafeCell;
-use std::collections::btree_map;
 use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{HashMap, btree_map};
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
@@ -123,11 +123,13 @@ use std::{io, mem};
 use derive_more::Display;
 use thiserror::Error;
 
+use crate::extension::resolution::ExtensionCollectionError;
+use crate::extension::resolution::extension::collect_extension_deps;
 use crate::hugr::IdentList;
 use crate::ops::custom::{ExtensionOp, OpaqueOp};
 use crate::ops::{OpName, OpNameRef};
 use crate::types::type_param::{TermKindError, TypeArg, TypeParam};
-use crate::types::{CustomType, TypeBound, TypeName};
+use crate::types::{CustomType, SumType, Term, TypeBound, TypeName};
 use crate::types::{Signature, TypeNameRef};
 
 mod const_fold;
@@ -667,6 +669,72 @@ impl ExtensionRegistry {
             })
             .collect();
         Ok(ExtensionRegistry::new(arcs))
+    }
+
+    /// Copies the registry and all extensions in it, transforming
+    /// each extension (after copying) with a supplied function.
+    ///
+    /// The copying updates each weak-ref to refer to the newly-copied instance.
+    /// The supplied `trans` function will receive each [Extension] before the weak-refs
+    /// within it are reified to point to the Extension being created.
+    pub fn copy_transformed(
+        &self,
+        trans: impl Fn(&mut Extension, &Weak<Extension>),
+    ) -> Result<ExtensionRegistry, ExtensionCollectionError> {
+        let mut copied = HashMap::new();
+        fn do_copy(
+            ext: &Extension,
+            copied: &mut HashMap<(ExtensionId, Version), Arc<Extension>>,
+            trans: &impl Fn(&mut Extension, &Weak<Extension>),
+        ) -> Result<(), ExtensionCollectionError> {
+            let key = (ext.name.clone(), ext.version.clone());
+            if copied.contains_key(&key) {
+                return Ok(());
+            };
+            // Copy other Extensions on which `ext` depends. This will work only for
+            // acyclic dependencies (?? ALAN are cyclic dependencies between Extensions allowed ??)
+            // as I don't see how to handle cyclic ones - we can't magically upgrade Weak's to Arc's...
+            let deps = collect_extension_deps(ext)?;
+            for e in deps.iter_all() {
+                do_copy(e, copied, trans)?;
+            }
+            let e = Extension::new_arc(ext.name.clone(), ext.version.clone(), |e, w| {
+                for (_, ty) in ext.types() {
+                    e.add_type(
+                        ty.name().clone(),
+                        ty.params()
+                            .iter()
+                            .map(|t| {
+                                let mut t = t.clone();
+                                update_term_exts(&mut t, copied);
+                                t
+                            })
+                            .collect(),
+                        ty.description.clone(),
+                        ty.bound.clone(),
+                        w,
+                    )
+                    .unwrap();
+                }
+                for (_, op) in ext.operations() {
+                    e.add_op(
+                        op.name().clone(),
+                        op.description().to_string(),
+                        op.signature_func().clone(),
+                        w,
+                    )
+                    .unwrap();
+                }
+                trans(e, w);
+            });
+            let prev = copied.insert(key, e);
+            debug_assert!(prev.is_none());
+            Ok(())
+        }
+        for e in self.iter_all().collect::<Vec<_>>() {
+            do_copy(e, &mut copied, &trans)?;
+        }
+        Ok(ExtensionRegistry::new(copied.into_values()))
     }
 }
 
@@ -1279,6 +1347,60 @@ impl<'a> IntoIterator for &'a ExtensionSet {
 impl FromIterator<ExtensionId> for ExtensionSet {
     fn from_iter<I: IntoIterator<Item = ExtensionId>>(iter: I) -> Self {
         Self(BTreeSet::from_iter(iter))
+    }
+}
+
+fn update_term_exts(t: &mut Term, copied: &HashMap<(ExtensionId, Version), Arc<Extension>>) {
+    match t {
+        Term::ExtensionType(custom) => {
+            for arg in custom.args_mut() {
+                update_term_exts(arg, copied)
+            }
+            // We could rely on the optional serialized version and use latest if not specified,
+            // but that would require a more complicated `copied` (perhaps an ExtensionRegistry?).
+            // Instead assume that prior to updating the old CustomType was valid.
+            let old_ext = custom.extension_ref().upgrade().unwrap();
+            let new_ext = copied
+                .get(&(old_ext.name().clone(), old_ext.version().clone()))
+                .expect("dependents should have been processed first");
+            custom.update_extension(Arc::downgrade(new_ext));
+        }
+        Term::FunctionType(f) => {
+            update_term_exts(f.input.term_mut(), copied);
+            update_term_exts(f.output.term_mut(), copied);
+        }
+        Term::SumType(SumType::General(general)) => {
+            for row in general.rows_mut() {
+                update_term_exts(row.term_mut(), copied);
+            }
+        }
+        Term::ConstKind(ty) => {
+            update_term_exts(ty.term_mut(), copied);
+        }
+        Term::List(elems) | Term::Tuple(elems) => {
+            for elem in elems.iter_mut() {
+                update_term_exts(elem, copied);
+            }
+        }
+        Term::ListKind(item_type) => update_term_exts(item_type, copied),
+        Term::TupleKind(item_types) => update_term_exts(item_types, copied),
+        Term::ListConcat(sub_seqs) | Term::TupleConcat(sub_seqs) => {
+            for seq in sub_seqs {
+                update_term_exts(seq, copied);
+            }
+        }
+        Term::Variable(_)
+        | Term::TypeKind(_)
+        | Term::StaticKind
+        | Term::BoundedNatKind(_)
+        | Term::StringKind
+        | Term::BytesKind
+        | Term::FloatKind
+        | Term::BoundedNat(_)
+        | Term::String(_)
+        | Term::Bytes(_)
+        | Term::Float(_)
+        | Term::SumType(SumType::Unit { .. }) => {}
     }
 }
 

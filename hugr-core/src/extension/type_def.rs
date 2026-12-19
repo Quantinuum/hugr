@@ -79,9 +79,9 @@ pub struct TypeDef {
     /// [`TypeArg`]: crate::types::type_param::TypeArg
     params: Vec<TypeParam>,
     /// Human readable description of the type definition.
-    description: String,
-    /// The definition of the type bound of this definition.
-    bound: TypeDefBound,
+    pub(super) description: String,
+    /// How this definition computes the [TypeBound] for each instantiation.
+    pub(super) bound: TypeDefBound,
 }
 
 impl TypeDef {

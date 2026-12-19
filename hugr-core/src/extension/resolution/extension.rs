@@ -71,7 +71,7 @@ impl ExtensionRegistry {
 }
 
 /// Collect extensions referenced by an extension's operation signatures.
-fn collect_extension_deps(
+pub(in crate::extension) fn collect_extension_deps(
     extension: &Extension,
 ) -> Result<ExtensionRegistry, ExtensionCollectionError> {
     let mut used = WeakExtensionRegistry::default();
