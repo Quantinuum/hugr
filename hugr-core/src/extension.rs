@@ -717,13 +717,24 @@ impl ExtensionRegistry {
                     .unwrap();
                 }
                 for (_, op) in ext.operations() {
-                    e.add_op(
-                        op.name().clone(),
-                        op.description().to_string(),
-                        op.signature_func().clone(),
-                        w,
-                    )
-                    .unwrap();
+                    let mut sf = op.signature_func().clone();
+                    let pft = match &mut sf {
+                        SignatureFunc::PolyFuncType(p) | SignatureFunc::MissingValidateFunc(p) => {
+                            Some(p)
+                        }
+                        SignatureFunc::CustomValidator(v) => Some(v.poly_func_mut()),
+                        SignatureFunc::CustomFunc(_) | SignatureFunc::MissingComputeFunc => None,
+                    };
+                    if let Some(pft) = pft {
+                        for param in pft.params_mut() {
+                            update_term_exts(param, copied);
+                        }
+                        update_term_exts(pft.body_mut().input.term_mut(), copied);
+                        update_term_exts(pft.body_mut().output.term_mut(), copied);
+                    }
+
+                    e.add_op(op.name().clone(), op.description().to_string(), sf, w)
+                        .unwrap();
                 }
                 trans(e, w);
             });

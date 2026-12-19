@@ -167,6 +167,12 @@ impl<T: TypeRowLike> PolyFuncTypeBase<T> {
         &mut self.body
     }
 
+    /// Returns a mutable reference to the type parameters, aka binders,
+    /// over which this type is polymorphic
+    pub fn params_mut(&mut self) -> &mut [TypeParam] {
+        &mut self.params
+    }
+
     /// Consumes the function type to extract the body.
     pub fn into_body(self) -> FuncTypeBase<T> {
         self.body
