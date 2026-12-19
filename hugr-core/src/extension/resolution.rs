@@ -16,7 +16,7 @@
 //! (will) automatically resolve extensions as the operations are created, we
 //! will no longer require this post-facto resolution step.
 
-pub(super) mod extension;
+mod extension;
 mod ops;
 mod types;
 mod types_mut;
