@@ -123,7 +123,6 @@ use std::{io, mem};
 use derive_more::Display;
 use thiserror::Error;
 
-use crate::extension::resolution::ExtensionCollectionError;
 use crate::hugr::IdentList;
 use crate::ops::custom::{ExtensionOp, OpaqueOp};
 use crate::ops::{OpName, OpNameRef};
@@ -683,12 +682,12 @@ impl ExtensionRegistry {
     pub fn deepcopy_transformed(
         &self,
         transf: impl Fn(&mut Extension, &Weak<Extension>),
-    ) -> Result<ExtensionRegistry, ExtensionCollectionError> {
+    ) -> ExtensionRegistry {
         let mut copied = HashMap::new();
         for e in self.iter_all().collect::<Vec<_>>() {
-            do_copy(e, &mut copied, &transf);
+            copy_extension_and_deps(e, &mut copied, &transf);
         }
-        Ok(ExtensionRegistry::new(copied.into_values()))
+        ExtensionRegistry::new(copied.into_values())
     }
 }
 
@@ -1304,7 +1303,7 @@ impl FromIterator<ExtensionId> for ExtensionSet {
     }
 }
 
-fn do_copy(
+fn copy_extension_and_deps(
     ext: &Extension,
     copied: &mut HashMap<(ExtensionId, Version), Arc<Extension>>,
     transf: &impl Fn(&mut Extension, &Weak<Extension>),
@@ -1313,7 +1312,6 @@ fn do_copy(
     if let Some(arc) = copied.get(&key) {
         return arc.clone();
     };
-    eprintln!("Copying {}", ext.name());
     // Copy other Extensions on which `ext` depends. This will work only for
     // acyclic dependencies (?? ALAN are cyclic dependencies between Extensions allowed ??).
     let e = Extension::new_arc(ext.name.clone(), ext.version.clone(), |e, w| {
@@ -1394,7 +1392,7 @@ fn update_term_exts(
             let new_weak = if ext_name == (&old_ext.name, &old_ext.version) {
                 ext_weak.clone()
             } else {
-                Arc::downgrade(&do_copy(&old_ext, copied, transf))
+                Arc::downgrade(&copy_extension_and_deps(&old_ext, copied, transf))
             };
             custom.update_extension(new_weak);
         }
@@ -1630,9 +1628,9 @@ pub mod test {
 
     #[test]
     fn copy_registry_updates_weakrefs() {
-        // deepcopy before we start because STD_REG.to_owned shares its Extensions with other lazy/statics.
-        let old_reg: ExtensionRegistry =
-            STD_REG.to_owned().deepcopy_transformed(|_, _| {}).unwrap();
+        // deepcopy before we start so that we can dropping the ExtensionReg after we've
+        // copied it will drop all its Extensions (not the case for dropping STD_REG!).
+        let old_reg: ExtensionRegistry = STD_REG.to_owned().deepcopy_transformed(|_, _| {});
         let old_prelude = old_reg.get(&PRELUDE_ID).unwrap();
         let old_conversions = old_reg.get(&conversions::EXTENSION_ID).unwrap();
         let old_ty = old_prelude
@@ -1666,13 +1664,11 @@ pub mod test {
             &old_op_input.extension_ref().upgrade().unwrap()
         ));
 
-        let new_reg = old_reg
-            .deepcopy_transformed(|e, _w| {
-                if e.name() == &conversions::EXTENSION_ID {
-                    e.operations.remove(&ConvertOpDef::itobool.op_id());
-                }
-            })
-            .unwrap();
+        let new_reg = old_reg.deepcopy_transformed(|e, _w| {
+            if e.name() == &conversions::EXTENSION_ID {
+                e.operations.remove(&ConvertOpDef::itobool.op_id()).unwrap();
+            }
+        });
         assert!(
             old_conversions
                 .get_op(&ConvertOpDef::itobool.op_id())
