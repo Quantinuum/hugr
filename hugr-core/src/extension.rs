@@ -173,6 +173,7 @@ impl PartialEq for ExtensionRegistry {
 impl Clone for ExtensionRegistry {
     fn clone(&self) -> Self {
         Self {
+            // Of course this just copies `Arc`s, not Extensions.
             exts: self.exts.clone(),
             valid: self.valid.load(Ordering::Relaxed).into(),
         }
@@ -670,19 +671,22 @@ impl ExtensionRegistry {
         Ok(ExtensionRegistry::new(arcs))
     }
 
-    /// Copies the registry and all extensions in it, transforming
-    /// each extension (after copying) with a supplied function.
+    /// Copies the registry and all extensions in it, transforming each extension (after copying)
+    ///  with a supplied function.
+    ///
+    /// This is a deeper copy than [ExtensionRegistry::clone] which
+    /// shares the extensions via [Arc].
     ///
     /// The copying updates each weak-ref to refer to the newly-copied instance.
-    /// The supplied `trans` function will receive each [Extension] before the weak-refs
+    /// The supplied `transf` function will receive each [Extension] before the weak-refs
     /// within it are reified to point to the Extension being created.
-    pub fn copy_transformed(
+    pub fn deepcopy_transformed(
         &self,
-        trans: impl Fn(&mut Extension, &Weak<Extension>),
+        transf: impl Fn(&mut Extension, &Weak<Extension>),
     ) -> Result<ExtensionRegistry, ExtensionCollectionError> {
         let mut copied = HashMap::new();
         for e in self.iter_all().collect::<Vec<_>>() {
-            do_copy(e, &mut copied, &trans);
+            do_copy(e, &mut copied, &transf);
         }
         Ok(ExtensionRegistry::new(copied.into_values()))
     }
@@ -1303,12 +1307,13 @@ impl FromIterator<ExtensionId> for ExtensionSet {
 fn do_copy(
     ext: &Extension,
     copied: &mut HashMap<(ExtensionId, Version), Arc<Extension>>,
-    trans: &impl Fn(&mut Extension, &Weak<Extension>),
+    transf: &impl Fn(&mut Extension, &Weak<Extension>),
 ) -> Arc<Extension> {
     let key = (ext.name.clone(), ext.version.clone());
     if let Some(arc) = copied.get(&key) {
         return arc.clone();
     };
+    eprintln!("Copying {}", ext.name());
     // Copy other Extensions on which `ext` depends. This will work only for
     // acyclic dependencies (?? ALAN are cyclic dependencies between Extensions allowed ??).
     let e = Extension::new_arc(ext.name.clone(), ext.version.clone(), |e, w| {
@@ -1320,7 +1325,7 @@ fn do_copy(
                     .iter()
                     .map(|t| {
                         let mut t = t.clone();
-                        update_term_exts(&mut t, copied, trans, (ext.name(), ext.version()), w);
+                        update_term_exts(&mut t, copied, transf, (ext.name(), ext.version()), w);
                         t
                     })
                     .collect(),
@@ -1339,19 +1344,19 @@ fn do_copy(
             };
             if let Some(pft) = pft {
                 for param in pft.params_mut() {
-                    update_term_exts(param, copied, trans, (ext.name(), ext.version()), w);
+                    update_term_exts(param, copied, transf, (ext.name(), ext.version()), w);
                 }
                 update_term_exts(
                     pft.body_mut().input.term_mut(),
                     copied,
-                    trans,
+                    transf,
                     (ext.name(), ext.version()),
                     w,
                 );
                 update_term_exts(
                     pft.body_mut().output.term_mut(),
                     copied,
-                    trans,
+                    transf,
                     (ext.name(), ext.version()),
                     w,
                 );
@@ -1360,7 +1365,7 @@ fn do_copy(
             e.add_op(op.name().clone(), op.description().to_string(), sf, w)
                 .unwrap();
         }
-        trans(e, w);
+        transf(e, w);
     });
     let prev = copied.insert(key, e.clone());
     debug_assert!(prev.is_none());
@@ -1371,7 +1376,7 @@ fn update_term_exts(
     t: &mut Term,
     // Extensions (dependents) which we have already copied (i.e. finished copying)
     copied: &mut HashMap<(ExtensionId, Version), Arc<Extension>>,
-    trans: &impl Fn(&mut Extension, &Weak<Extension>),
+    transf: &impl Fn(&mut Extension, &Weak<Extension>),
     // A single extension which we are currently in process of copying...
     ext_name: (&ExtensionId, &Version),
     // ...and the weak ref to the new Extension currently being made
@@ -1380,7 +1385,7 @@ fn update_term_exts(
     match t {
         Term::ExtensionType(custom) => {
             for arg in custom.args_mut() {
-                update_term_exts(arg, copied, trans, ext_name, ext_weak)
+                update_term_exts(arg, copied, transf, ext_name, ext_weak)
             }
             // We could rely on the optional serialized version and use latest if not specified,
             // but that would require a more complicated `copied` (perhaps an ExtensionRegistry?).
@@ -1389,34 +1394,36 @@ fn update_term_exts(
             let new_weak = if ext_name == (&old_ext.name, &old_ext.version) {
                 ext_weak.clone()
             } else {
-                Arc::downgrade(&do_copy(&old_ext, copied, trans))
+                Arc::downgrade(&do_copy(&old_ext, copied, transf))
             };
             custom.update_extension(new_weak);
         }
         Term::FunctionType(f) => {
-            update_term_exts(f.input.term_mut(), copied, trans, ext_name, ext_weak);
-            update_term_exts(f.output.term_mut(), copied, trans, ext_name, ext_weak);
+            update_term_exts(f.input.term_mut(), copied, transf, ext_name, ext_weak);
+            update_term_exts(f.output.term_mut(), copied, transf, ext_name, ext_weak);
         }
         Term::SumType(SumType::General(general)) => {
             for row in general.rows_mut() {
-                update_term_exts(row.term_mut(), copied, trans, ext_name, ext_weak);
+                update_term_exts(row.term_mut(), copied, transf, ext_name, ext_weak);
             }
         }
         Term::ConstKind(ty) => {
-            update_term_exts(ty.term_mut(), copied, trans, ext_name, ext_weak);
+            update_term_exts(ty.term_mut(), copied, transf, ext_name, ext_weak);
         }
         Term::List(elems) | Term::Tuple(elems) => {
             for elem in elems.iter_mut() {
-                update_term_exts(elem, copied, trans, ext_name, ext_weak);
+                update_term_exts(elem, copied, transf, ext_name, ext_weak);
             }
         }
-        Term::ListKind(item_type) => update_term_exts(item_type, copied, trans, ext_name, ext_weak),
+        Term::ListKind(item_type) => {
+            update_term_exts(item_type, copied, transf, ext_name, ext_weak)
+        }
         Term::TupleKind(item_types) => {
-            update_term_exts(item_types, copied, trans, ext_name, ext_weak)
+            update_term_exts(item_types, copied, transf, ext_name, ext_weak)
         }
         Term::ListConcat(sub_seqs) | Term::TupleConcat(sub_seqs) => {
             for seq in sub_seqs {
-                update_term_exts(seq, copied, trans, ext_name, ext_weak);
+                update_term_exts(seq, copied, transf, ext_name, ext_weak);
             }
         }
         Term::Variable(_)
@@ -1437,6 +1444,10 @@ fn update_term_exts(
 /// Extension tests.
 #[cfg(test)]
 pub mod test {
+    use crate::extension::{prelude::PRELUDE_ID, simple_op::MakeExtensionOp};
+    use crate::std_extensions::STD_REG;
+    use crate::std_extensions::arithmetic::conversions::{self, ConvertOpDef};
+
     // We re-export this here because mod op_def is private.
     pub use super::op_def::test::SimpleOpDef;
 
@@ -1615,6 +1626,113 @@ pub mod test {
             .unwrap();
 
         assert!(extension.encoded_json.get().is_none());
+    }
+
+    #[test]
+    fn copy_registry_updates_weakrefs() {
+        // deepcopy before we start because STD_REG.to_owned shares its Extensions with other lazy/statics.
+        let old_reg: ExtensionRegistry =
+            STD_REG.to_owned().deepcopy_transformed(|_, _| {}).unwrap();
+        let old_prelude = old_reg.get(&PRELUDE_ID).unwrap();
+        let old_conversions = old_reg.get(&conversions::EXTENSION_ID).unwrap();
+        let old_ty = old_prelude
+            .get_type("usize")
+            .unwrap()
+            .instantiate([])
+            .unwrap();
+        let old_op = old_conversions
+            .get_op(&ConvertOpDef::ifromusize.op_id())
+            .unwrap()
+            .clone();
+        let old_op_sig = old_op.compute_signature(&[]).unwrap();
+        let old_op_input = old_op_sig
+            .input
+            .into_iter()
+            .exactly_one()
+            .ok()
+            .unwrap()
+            .as_extension()
+            .unwrap();
+        assert!(Arc::ptr_eq(
+            old_prelude,
+            &old_ty.extension_ref().upgrade().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            old_conversions,
+            &old_op.extension().upgrade().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            old_prelude,
+            &old_op_input.extension_ref().upgrade().unwrap()
+        ));
+
+        let new_reg = old_reg
+            .deepcopy_transformed(|e, _w| {
+                if e.name() == &conversions::EXTENSION_ID {
+                    e.operations.remove(&ConvertOpDef::itobool.op_id());
+                }
+            })
+            .unwrap();
+        assert!(
+            old_conversions
+                .get_op(&ConvertOpDef::itobool.op_id())
+                .is_some()
+        );
+
+        let new_prelude = new_reg.get(&PRELUDE_ID).unwrap();
+        let new_conversions = new_reg.get(&conversions::EXTENSION_ID).unwrap();
+        let new_ty = new_prelude
+            .get_type("usize")
+            .unwrap()
+            .instantiate([])
+            .unwrap();
+        let new_op = new_conversions
+            .get_op(&ConvertOpDef::ifromusize.op_id())
+            .unwrap();
+        let new_op_sig = new_op.compute_signature(&[]).unwrap();
+        let new_op_input = new_op_sig
+            .input
+            .into_iter()
+            .exactly_one()
+            .ok()
+            .unwrap()
+            .as_extension()
+            .unwrap();
+        // Distinct extension pointers
+        assert!(!Arc::ptr_eq(
+            &old_ty.extension_ref().upgrade().unwrap(),
+            &new_ty.extension_ref().upgrade().unwrap()
+        ));
+        assert!(!Arc::ptr_eq(
+            &old_op.extension().upgrade().unwrap(),
+            &new_op.extension().upgrade().unwrap()
+        ));
+        assert!(!Arc::ptr_eq(
+            &old_op_input.extension_ref().upgrade().unwrap(),
+            &new_op_input.extension_ref().upgrade().unwrap()
+        ));
+
+        assert!(matches!(
+            new_conversions.get_op(&ConvertOpDef::itobool.op_id()),
+            None
+        ));
+        drop(old_reg);
+
+        // Check old_reg really is gone
+        assert_eq!(old_ty.extension_ref().upgrade(), None);
+        assert_eq!(old_op.extension().upgrade(), None);
+        assert_eq!(old_op_input.extension_ref().upgrade(), None);
+
+        // But new reg still works
+        assert!(Arc::ptr_eq(
+            new_prelude,
+            &new_ty.extension_ref().upgrade().unwrap()
+        ));
+        assert!(new_op.extension().upgrade().is_some());
+        assert!(Arc::ptr_eq(
+            new_prelude,
+            &new_op_input.extension_ref().upgrade().unwrap()
+        ));
     }
 
     mod proptest {
