@@ -1310,9 +1310,9 @@ fn do_copy(
         return arc.clone();
     };
     // Copy other Extensions on which `ext` depends. This will work only for
-    // acyclic dependencies (?? ALAN are cyclic dependencies between Extensions allowed ??)
-    // as I don't see how to handle cyclic ones - we can't magically upgrade Weak's to Arc's...
+    // acyclic dependencies (?? ALAN are cyclic dependencies between Extensions allowed ??).
     let e = Extension::new_arc(ext.name.clone(), ext.version.clone(), |e, w| {
+        // If we wanted to handle cycles, we'd have to store `w` into `copied` (somehow) here.
         for (_, ty) in ext.types() {
             e.add_type(
                 ty.name().clone(),
@@ -1320,7 +1320,7 @@ fn do_copy(
                     .iter()
                     .map(|t| {
                         let mut t = t.clone();
-                        update_term_exts(&mut t, copied, trans);
+                        update_term_exts(&mut t, copied, trans, (ext.name(), ext.version()), w);
                         t
                     })
                     .collect(),
@@ -1339,10 +1339,22 @@ fn do_copy(
             };
             if let Some(pft) = pft {
                 for param in pft.params_mut() {
-                    update_term_exts(param, copied, trans);
+                    update_term_exts(param, copied, trans, (ext.name(), ext.version()), w);
                 }
-                update_term_exts(pft.body_mut().input.term_mut(), copied, trans);
-                update_term_exts(pft.body_mut().output.term_mut(), copied, trans);
+                update_term_exts(
+                    pft.body_mut().input.term_mut(),
+                    copied,
+                    trans,
+                    (ext.name(), ext.version()),
+                    w,
+                );
+                update_term_exts(
+                    pft.body_mut().output.term_mut(),
+                    copied,
+                    trans,
+                    (ext.name(), ext.version()),
+                    w,
+                );
             }
 
             e.add_op(op.name().clone(), op.description().to_string(), sf, w)
@@ -1357,43 +1369,54 @@ fn do_copy(
 
 fn update_term_exts(
     t: &mut Term,
+    // Extensions (dependents) which we have already copied (i.e. finished copying)
     copied: &mut HashMap<(ExtensionId, Version), Arc<Extension>>,
     trans: &impl Fn(&mut Extension, &Weak<Extension>),
+    // A single extension which we are currently in process of copying...
+    ext_name: (&ExtensionId, &Version),
+    // ...and the weak ref to the new Extension currently being made
+    ext_weak: &Weak<Extension>,
 ) {
     match t {
         Term::ExtensionType(custom) => {
             for arg in custom.args_mut() {
-                update_term_exts(arg, copied, trans)
+                update_term_exts(arg, copied, trans, ext_name, ext_weak)
             }
             // We could rely on the optional serialized version and use latest if not specified,
             // but that would require a more complicated `copied` (perhaps an ExtensionRegistry?).
             // Instead assume that prior to updating the old CustomType was valid.
             let old_ext = custom.extension_ref().upgrade().unwrap();
-            let new_ext = do_copy(&old_ext, copied, trans);
-            custom.update_extension(Arc::downgrade(&new_ext));
+            let new_weak = if ext_name == (&old_ext.name, &old_ext.version) {
+                ext_weak.clone()
+            } else {
+                Arc::downgrade(&do_copy(&old_ext, copied, trans))
+            };
+            custom.update_extension(new_weak);
         }
         Term::FunctionType(f) => {
-            update_term_exts(f.input.term_mut(), copied, trans);
-            update_term_exts(f.output.term_mut(), copied, trans);
+            update_term_exts(f.input.term_mut(), copied, trans, ext_name, ext_weak);
+            update_term_exts(f.output.term_mut(), copied, trans, ext_name, ext_weak);
         }
         Term::SumType(SumType::General(general)) => {
             for row in general.rows_mut() {
-                update_term_exts(row.term_mut(), copied, trans);
+                update_term_exts(row.term_mut(), copied, trans, ext_name, ext_weak);
             }
         }
         Term::ConstKind(ty) => {
-            update_term_exts(ty.term_mut(), copied, trans);
+            update_term_exts(ty.term_mut(), copied, trans, ext_name, ext_weak);
         }
         Term::List(elems) | Term::Tuple(elems) => {
             for elem in elems.iter_mut() {
-                update_term_exts(elem, copied, trans);
+                update_term_exts(elem, copied, trans, ext_name, ext_weak);
             }
         }
-        Term::ListKind(item_type) => update_term_exts(item_type, copied, trans),
-        Term::TupleKind(item_types) => update_term_exts(item_types, copied, trans),
+        Term::ListKind(item_type) => update_term_exts(item_type, copied, trans, ext_name, ext_weak),
+        Term::TupleKind(item_types) => {
+            update_term_exts(item_types, copied, trans, ext_name, ext_weak)
+        }
         Term::ListConcat(sub_seqs) | Term::TupleConcat(sub_seqs) => {
             for seq in sub_seqs {
-                update_term_exts(seq, copied, trans);
+                update_term_exts(seq, copied, trans, ext_name, ext_weak);
             }
         }
         Term::Variable(_)
