@@ -21,6 +21,7 @@ dev-dependencies = [
 ]
 
 [tool.pytest.ini_options]
+testpaths = ["hugr-py/src", "hugr-py/tests"]
 addopts = "--benchmark-disable --doctest-modules  --ignore=test_files --ignore=hugr-py/docs/api-docs/guide/examples"
 filterwarnings = "ignore::DeprecationWarning:lark.*"
 
