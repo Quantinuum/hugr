@@ -1708,7 +1708,11 @@ pub mod test {
             &new_op_input.extension_ref().upgrade().unwrap()
         ));
 
-        assert!(new_conversions.get_op(&ConvertOpDef::itobool.op_id()).is_none());
+        assert!(
+            new_conversions
+                .get_op(&ConvertOpDef::itobool.op_id())
+                .is_none()
+        );
         drop(old_reg);
 
         // Check old_reg really is gone
