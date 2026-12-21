@@ -1,0 +1,39 @@
+# serializer version: 1
+# name: test_too_many_args
+  '''
+  Expected 1 or 2 arguments to `core.load_const`.
+  Error caused by node:
+  ```
+  ((core.load_const foo bar 42) [] [%0] (signature (core.fn [] [prelude.usize])))
+  ```
+  '''
+# ---
+# name: test_underspecified
+  '''
+  Unsupported constant value.
+  Error caused by term:
+  ```
+  42
+  ```
+  '''
+# ---
+# name: test_wrong_type
+  '''
+  Unexpected const `42` for type `prelude.string`
+  Error caused by node:
+  ```
+  ((core.load_const prelude.string 42) [] [%0]
+    (signature (core.fn [] [prelude.string])))
+  ```
+  '''
+# ---
+# name: test_wrong_type2
+  '''
+  Unexpected const `42` for type `prelude.string`
+  Error caused by node:
+  ```
+  ((core.load_const prelude.string 42) [] [%0]
+    (signature (core.fn [] [prelude.usize])))
+  ```
+  '''
+# ---
