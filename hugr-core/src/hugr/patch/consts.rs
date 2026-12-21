@@ -37,7 +37,6 @@ impl<N: HugrNode> PatchVerification for RemoveLoadConstant<N> {
         let (p, _) = h
             .out_value_types(node)
             .exactly_one()
-            .ok()
             .expect("LoadConstant has only one output.");
         if h.linked_inputs(node, p).next().is_some() {
             return Err(RemoveError::ValueUsed(node));
@@ -66,7 +65,6 @@ impl<N: HugrNode> PatchHugrMut for RemoveLoadConstant<N> {
         let source = h
             .input_neighbours(node)
             .exactly_one()
-            .ok()
             .expect("Validation should check a Const is connected to LoadConstant.");
         h.remove_node(node);
 

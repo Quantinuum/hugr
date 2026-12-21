@@ -224,7 +224,6 @@ fn update_inner_dfg_links<H: HugrMut>(hugr: &mut H, node: H::Node) {
         .children(node)
         .skip(2)
         .exactly_one()
-        .ok()
         .expect("no non-trivial inner DFG");
 
     let [inp, out] = hugr.get_io(node).expect("valid DFG graph");
