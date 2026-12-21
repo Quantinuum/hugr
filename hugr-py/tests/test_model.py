@@ -1,7 +1,7 @@
 import pytest
 from semver import Version
 
-from hugr import model, tys
+from hugr import envelope, model, tys
 from hugr.build.cfg import Cfg
 from hugr.model.load import ModelImportError
 from hugr.package import Package
@@ -129,3 +129,36 @@ def test_import_const(block_model):
 """
     # Shouldn't panic
     model.Package.from_str(model_str)
+
+
+def test_import_const_envelope():
+    const_env_str = """HUGRiHJv)@[](hugr 0)
+
+(mod)
+
+(define-func private _1 (core.fn [] [prelude.usize prelude.string])
+  (dfg [] [%0 %1 %2 %3 %4 %5]
+   (signature (core.fn [] [prelude.usize
+                           prelude.usize
+                           prelude.string
+                           prelude.string
+                           arithmetic.float.types.float64
+                           arithmetic.float.types.float64
+                          ]
+              )
+   )
+   ((core.load_const prelude.usize 42) [] [%0]
+    (signature (core.fn [] [prelude.usize])))
+   ((core.load_const core.nat 42) [] [%1]
+    (signature (core.fn [] [prelude.usize])))
+   ((core.load_const prelude.string "hello") [] [%2]
+    (signature (core.fn [] [prelude.string])))
+   ((core.load_const "hello") [] [%3]
+    (signature (core.fn [] [prelude.string])))
+   ((core.load_const arithmetic.float.types.float64 3.14) [] [%4]
+    (signature (core.fn [] [arithmetic.float.types.float64])))
+   ((core.load_const 3.14) [] [%5]
+    (signature (core.fn [] [arithmetic.float.types.float64])))
+  )
+)"""
+    envelope.read_envelope_str(const_env_str)
