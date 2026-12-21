@@ -1645,7 +1645,7 @@ pub mod test {
         let old_op_sig = old_op.compute_signature(&[]).unwrap();
         let old_op_input = old_op_sig
             .input
-            .into_iter()
+            .iter()
             .exactly_one()
             .ok()
             .unwrap()
@@ -1688,7 +1688,7 @@ pub mod test {
         let new_op_sig = new_op.compute_signature(&[]).unwrap();
         let new_op_input = new_op_sig
             .input
-            .into_iter()
+            .iter()
             .exactly_one()
             .ok()
             .unwrap()
@@ -1708,10 +1708,7 @@ pub mod test {
             &new_op_input.extension_ref().upgrade().unwrap()
         ));
 
-        assert!(matches!(
-            new_conversions.get_op(&ConvertOpDef::itobool.op_id()),
-            None
-        ));
+        assert!(new_conversions.get_op(&ConvertOpDef::itobool.op_id()).is_none());
         drop(old_reg);
 
         // Check old_reg really is gone
