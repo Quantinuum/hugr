@@ -283,7 +283,7 @@ def importer() -> ModelImport:
     )
 
 
-def test_cached_imports_clone_nested_mutable_types(importer):
+def test_cached_imports_share_immutable_types(importer):
     typ = model.Apply(
         "test.box",
         [model.List([model.Apply("test.element"), model.Apply("test.element")])],
@@ -296,22 +296,22 @@ def test_cached_imports_clone_nested_mutable_types(importer):
         second = importer.import_signature(signature)
         # converted apply three times, but only for one of the signatures
         assert convert.call_count == 3
-    assert first == second
-    assert first.input is not first.output
+    assert first is second
+    assert first.input[0] is first.output[0]
     (box,) = first.input
     assert isinstance(box, tys.Opaque)
     (group,) = box.args
     assert isinstance(group, tys.ListArg)
     e1, e2 = group.elems
-    # Mutate imported types in place
     for e in (e1, e2):
         assert isinstance(e, tys.TypeTypeArg)
         assert isinstance(e.ty, tys.Opaque)
-        e.ty.id = "changed"
-    first.output.clear()
-    # Mutation reaches already imported `first`, but not newly imported signatures
-    assert importer.import_signature(signature) == second
-    assert first.input != second.input
+        with pytest.raises(FrozenInstanceError):
+            e.ty.id = "changed"  # type: ignore[misc]
+    assert isinstance(group.elems, tuple)
+    row = importer.import_type_row(signature.args[0])
+    assert row.pop() is box
+    assert first.input == (box,)
 
 
 def test_import_cache_respects_variable_bindings(importer):
@@ -333,14 +333,14 @@ def test_import_cache_respects_variable_bindings(importer):
             signature=signature,
         )
     )
-    assert first.body.input == [
+    assert first.body.input == (
         tys.Variable(0, tys.TypeBound.Linear),
         tys.RowVariable(1, tys.TypeBound.Linear),
-    ]
-    assert second.body.input == [
+    )
+    assert second.body.input == (
         tys.Variable(1, tys.TypeBound.Linear),
         tys.RowVariable(0, tys.TypeBound.Linear),
-    ]
+    )
     importer.exit_symbol()
     with pytest.raises(ModelImportError, match="Unknown variable"):
         importer.import_signature(signature)
@@ -355,13 +355,12 @@ def test_cached_imports_preserve_registered_definitions():
     term = model.Apply("core.adt", [model.List([model.List([INT_T.to_model()])])])
     first = importer.import_type(term)
     second = importer.import_type(term)
-    assert first == second
+    assert first is second
     assert isinstance(first, tys.Sum)
     nested = first.variant_rows[0][0]
     assert isinstance(nested, tys.ExtType)
     assert nested.type_def is INT_T.type_def
-    nested.args.clear()
-    assert importer.import_type(term) == second
+    assert isinstance(nested.args, tuple)
     assert importer.resolver.result().ids() == {extension.name}
 
 

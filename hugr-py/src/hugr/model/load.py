@@ -58,6 +58,7 @@ from hugr.tys import (
     ListParam,
     Opaque,
     PolyFuncType,
+    Qubit,
     RowVariable,
     StringArg,
     StringParam,
@@ -73,7 +74,6 @@ from hugr.tys import (
     TypeTypeArg,
     TypeTypeParam,
     Variable,
-    _QubitDef,
 )
 from hugr.val import Value
 
@@ -100,49 +100,6 @@ class ModelImportError(Exception):
                 location_error = "Error in unspecified location."
 
         super().__init__(f"{message}\n{location_error}")
-
-
-def _clone_type(typ: Type) -> Type:
-    """Copy imported mutable type data, retaining registered extension definitions."""
-    match typ:
-        case FunctionType(inputs, outputs):
-            return FunctionType(
-                [_clone_type(t) for t in inputs], [_clone_type(t) for t in outputs]
-            )
-        case Sum(rows):
-            return Sum([[_clone_type(t) for t in row] for row in rows])
-        case ExtType(definition, args):
-            return ExtType(definition, [_clone_type_arg(arg) for arg in args])
-        case Opaque(name, bound, args, extension, version):
-            return Opaque(
-                name, bound, [_clone_type_arg(arg) for arg in args], extension, version
-            )
-        case _QubitDef():
-            return _QubitDef()
-        case Variable() | RowVariable():
-            return typ
-        case _:
-            error = f"Unexpected imported type: {type(typ).__name__}"
-            raise TypeError(error)
-
-
-def _clone_type_arg(arg: TypeArg) -> TypeArg:
-    match arg:
-        case TypeTypeArg(typ):
-            return TypeTypeArg(_clone_type(typ))
-        case ListArg(elems):
-            return ListArg([_clone_type_arg(elem) for elem in elems])
-        case TupleArg(elems):
-            return TupleArg([_clone_type_arg(elem) for elem in elems])
-        case ListConcatArg(lists):
-            return ListConcatArg([_clone_type_arg(item) for item in lists])
-        case TupleConcatArg(tuples):
-            return TupleConcatArg([_clone_type_arg(item) for item in tuples])
-        case BoundedNatArg() | StringArg() | FloatArg() | BytesArg():
-            return arg
-        case _:
-            error = f"Unexpected imported type argument: {type(arg).__name__}"
-            raise TypeError(error)
 
 
 def _collect_meta_json(node: model.Node) -> NodeMetadata:
@@ -289,7 +246,7 @@ class SymbolVersions:
 class ModelImport:
     """Import a Hugr, resolving references during construction if given a registry.
 
-    Term conversions are cached by term object identity until generic parameter bindings
+    Immutable types and arguments are shared by term identity until generic bindings
     change (at which point the cache is reset) to avoid confusion when mapping the same
     type argument to different positions in different function calls.
     """
@@ -327,7 +284,7 @@ class ModelImport:
         # Entries retain the source term so temporary terms cannot reuse a cached ID.
         self._types: dict[int, tuple[model.Term, Type]] = {}
         self._type_args: dict[int, tuple[model.Term, TypeArg]] = {}
-        self._type_rows: dict[int, tuple[model.Term, list[Type]]] = {}
+        self._type_rows: dict[int, tuple[model.Term, tuple[Type, ...]]] = {}
 
         for node in module.root.children:
             self.record_root_symbol(node)
@@ -514,11 +471,11 @@ class ModelImport:
         signature = self.import_signature(region.signature)
 
         input_node = self.hugr.add_node(
-            Input(signature.input), parent=parent, num_outs=len(signature.input)
+            Input(list(signature.input)), parent=parent, num_outs=len(signature.input)
         )
         self.record_out_links(input_node, region.sources)
 
-        output_node = self.hugr.add_node(Output(signature.output), parent=parent)
+        output_node = self.hugr.add_node(Output(list(signature.output)), parent=parent)
         self.record_in_links(output_node, region.targets)
 
         order_data = _find_meta_order_region(region)
@@ -568,7 +525,7 @@ class ModelImport:
         # region signature preserves the split between the sum and shared row.
         block_node = self.add_node(
             block,
-            DataflowBlock(signature.input, sum_ty, other_outputs),
+            DataflowBlock(list(signature.input), sum_ty, other_outputs),
             parent,
         )
         # 2. Import the dataflow region:
@@ -591,7 +548,7 @@ class ModelImport:
         self.import_block(entry_block, parent)
 
         # 2. Create the exit node:
-        exit_node = self.hugr.add_node(ExitBlock(signature.output), parent)
+        exit_node = self.hugr.add_node(ExitBlock(list(signature.output)), parent)
         self.record_in_links(exit_node, region.targets)
 
         # 3. Import the other blocks:
@@ -616,7 +573,7 @@ class ModelImport:
                     error = "DFG node expects a dataflow region."
                     raise ModelImportError(error, node)
             node_id = self.add_node(
-                node, DFG(signature.input, signature.output), parent
+                node, DFG(list(signature.input), list(signature.output)), parent
             )
             self.import_dfg_region(body, node_id)
             return node_id
@@ -850,7 +807,7 @@ class ModelImport:
                     error = "CFG node expects a control-flow region."
                     raise ModelImportError(error, node)
             node_id = self.add_node(
-                node, CFG(signature.input, signature.output), parent
+                node, CFG(list(signature.input), list(signature.output)), parent
             )
             self.import_cfg_region(body, signature, node_id)
             return node_id
@@ -893,7 +850,10 @@ class ModelImport:
             for case_body in node.regions:
                 case_signature = self.import_signature(case_body.signature)
                 case_id = self.hugr.add_node(
-                    Case(inputs=case_signature.input, _outputs=case_signature.output),
+                    Case(
+                        inputs=list(case_signature.input),
+                        _outputs=list(case_signature.output),
+                    ),
                     node_id,
                 )
                 self.import_dfg_region(case_body, case_id)
@@ -951,9 +911,9 @@ class ModelImport:
                 node,
                 FuncDefn(
                     f_name=f_name,
-                    inputs=signature.body.input,
-                    _outputs=signature.body.output,
-                    params=signature.params,
+                    inputs=list(signature.body.input),
+                    _outputs=list(signature.body.output),
+                    params=list(signature.params),
                     visibility=symbol.visibility,
                 ),
                 self.hugr.module_root,
@@ -1115,9 +1075,6 @@ class ModelImport:
 
     def import_type_arg(self, term: model.Term) -> TypeArg:
         """Import a TypeArg from a model Term."""
-        return _clone_type_arg(self._import_type_arg(term))
-
-    def _import_type_arg(self, term: model.Term) -> TypeArg:
         cached = self._type_args.get(id(term))
         if cached is None:
             result = self._import_type_arg_uncached(term)
@@ -1132,10 +1089,10 @@ class ModelImport:
             for group in _group_seq_parts(term.to_list_parts()):
                 if isinstance(group, list):
                     lists.append(
-                        ListArg([self._import_type_arg(item) for item in group])
+                        ListArg(tuple(self.import_type_arg(item) for item in group))
                     )
                 else:
-                    lists.append(self._import_type_arg(group))
+                    lists.append(self.import_type_arg(group))
 
             return ListConcatArg(lists).flatten()
 
@@ -1145,10 +1102,10 @@ class ModelImport:
             for group in _group_seq_parts(term.to_tuple_parts()):
                 if isinstance(group, list):
                     tuples.append(
-                        TupleArg([self._import_type_arg(item) for item in group])
+                        TupleArg(tuple(self.import_type_arg(item) for item in group))
                     )
                 else:
-                    tuples.append(self._import_type_arg(group))
+                    tuples.append(self.import_type_arg(group))
 
             return TupleConcatArg(tuples).flatten()
 
@@ -1167,13 +1124,10 @@ class ModelImport:
                 return import_tuple(term)
             case _:
                 # Assume it's a TypeTypeArg
-                return TypeTypeArg(self._import_type(term))
+                return TypeTypeArg(self.import_type(term))
 
     def import_type(self, term: model.Term) -> Type:
         """Import the type from a model Term."""
-        return _clone_type(self._import_type(term))
-
-    def _import_type(self, term: model.Term) -> Type:
         cached = self._types.get(id(term))
         if cached is None:
             result = self._import_type_uncached(term)
@@ -1189,14 +1143,14 @@ class ModelImport:
                 )
             case model.Apply("core.adt", [variants]):
                 return Sum(
-                    [
+                    tuple(
                         self._import_type_row(variant)
                         for variant in _import_closed_list(variants)
-                    ]
+                    )
                 )
             case model.Apply("prelude.qubit", []):
                 self._register_prelude()
-                return _QubitDef()
+                return Qubit
             case model.Apply(symbol, args):
                 extension, type_id, extension_version = _split_versioned_extension_name(
                     symbol
@@ -1207,7 +1161,7 @@ class ModelImport:
                     extension,
                     type_id,
                     extension_version,
-                    [self._import_type_arg(arg) for arg in args],
+                    [self.import_type_arg(arg) for arg in args],
                 )
             case model.Var(name):
                 var_data = self.lookup_var(name)
@@ -1217,9 +1171,9 @@ class ModelImport:
                 raise ModelImportError(error, term)
 
     def import_type_row(self, term: model.Term) -> list[Type]:
-        return [_clone_type(typ) for typ in self._import_type_row(term)]
+        return list(self._import_type_row(term))
 
-    def _import_type_row(self, term: model.Term) -> list[Type]:
+    def _import_type_row(self, term: model.Term) -> tuple[Type, ...]:
         cached = self._type_rows.get(id(term))
         if cached is not None:
             return cached[1]
@@ -1227,7 +1181,7 @@ class ModelImport:
         self._type_rows[id(term)] = (term, result)
         return result
 
-    def _import_type_row_uncached(self, term: model.Term) -> list[Type]:
+    def _import_type_row_uncached(self, term: model.Term) -> tuple[Type, ...]:
         def import_part(part: model.SeqPart) -> Type:
             if isinstance(part, model.Splice):
                 if isinstance(part.seq, model.Var):
@@ -1237,9 +1191,9 @@ class ModelImport:
                     error = "Can only import spliced variables."
                     raise ModelImportError(error, term)
             else:
-                return self._import_type(part)
+                return self.import_type(part)
 
-        return [import_part(part) for part in term.to_list_parts()]
+        return tuple(import_part(part) for part in term.to_list_parts())
 
     def import_value(self, term: model.Term) -> val.Value:
         match term:

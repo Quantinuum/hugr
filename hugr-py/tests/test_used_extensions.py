@@ -101,6 +101,34 @@ def test_type_arguments() -> None:
     assert set(exts) == {hugr.std.collections.list.EXTENSION.name, "prelude"}
 
 
+def test_resolving_nested_signature_does_not_mutate_shared_types() -> None:
+    nested = List(tys.Option(TEST_TYPE_OPAQUE))
+    inputs = [nested]
+    signature = tys.FunctionType.endo(inputs)
+    inputs.clear()
+    extension = ext.Extension("test.shared_signature", ext.Version(0, 1, 0))
+    definition = extension.add_op_def(
+        ext.OpDef(
+            name="op",
+            description="Operation with a shared default signature",
+            signature=ext.OpDefSig(signature),
+        )
+    )
+    op = definition.instantiate()
+    registry = ExtensionRegistry.from_extensions([TEST_EXT])
+
+    resolved = op._resolve_used_extensions(UsedExtensionResolver(), registry)
+
+    assert op.outer_signature() is signature
+    assert signature.input == signature.output == (nested,)
+    assert isinstance(nested.ty, tys.Option)
+    assert nested.ty.variant_rows[1][0] is TEST_TYPE_OPAQUE
+    (resolved_list,) = resolved.outer_signature().input
+    assert isinstance(resolved_list, List)
+    assert isinstance(resolved_list.ty, tys.Option)
+    assert isinstance(resolved_list.ty.variant_rows[1][0], tys.ExtType)
+
+
 def test_op_signature_contains_same_extension() -> None:
     """Test that used_extensions() works when an op's signature contains
     types from the same extension as the operation itself.

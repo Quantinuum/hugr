@@ -1,12 +1,17 @@
-"""HUGR edge kinds, types, type parameters and type arguments."""
+"""HUGR edge kinds, types, type parameters and type arguments.
+
+Built-in types store their sequences as tuples. Constructors accept sequences
+and snapshot mutable inputs. Extension type definitions remain registry-owned.
+"""
 
 from __future__ import annotations
 
 import base64
+from copy import copy
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol, cast, runtime_checkable
 
-from typing_extensions import deprecated
+from typing_extensions import Self, deprecated
 
 import hugr._serialization.tys as stys
 import hugr.model as model
@@ -20,7 +25,7 @@ from hugr.utils import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
     from semver import Version
 
@@ -314,7 +319,11 @@ class ListParam(TypeParam):
 class TupleParam(TypeParam):
     """Type parameter which requires a tuple of type arguments."""
 
-    params: list[TypeParam]
+    params: Sequence[TypeParam]
+
+    def __post_init__(self) -> None:
+        if type(self.params) is not tuple:
+            object.__setattr__(self, "params", tuple(self.params))
 
     def _to_serial(self) -> stys.TupleParam:
         return stys.TupleParam(params=ser_it(self.params))
@@ -465,7 +474,11 @@ class BytesArg(TypeArg):
 class ListArg(TypeArg):
     """Sequence of type arguments for a :class:`ListParam`."""
 
-    elems: list[TypeArg]
+    elems: Sequence[TypeArg]
+
+    def __post_init__(self) -> None:
+        if type(self.elems) is not tuple:
+            object.__setattr__(self, "elems", tuple(self.elems))
 
     def _to_serial(self) -> stys.ListArg:
         return stys.ListArg(elems=ser_it(self.elems))
@@ -501,7 +514,11 @@ class ListArg(TypeArg):
 class ListConcatArg(TypeArg):
     """Sequence of lists to concatenate for a :class:`ListParam`."""
 
-    lists: list[TypeArg]
+    lists: Sequence[TypeArg]
+
+    def __post_init__(self) -> None:
+        if type(self.lists) is not tuple:
+            object.__setattr__(self, "lists", tuple(self.lists))
 
     def _to_serial(self) -> stys.ListConcatArg:
         return stys.ListConcatArg(lists=ser_it(self.lists))
@@ -550,7 +567,11 @@ class ListConcatArg(TypeArg):
 class TupleArg(TypeArg):
     """Sequence of type arguments for a :class:`TupleParam`."""
 
-    elems: list[TypeArg]
+    elems: Sequence[TypeArg]
+
+    def __post_init__(self) -> None:
+        if type(self.elems) is not tuple:
+            object.__setattr__(self, "elems", tuple(self.elems))
 
     def _to_serial(self) -> stys.TupleArg:
         return stys.TupleArg(elems=ser_it(self.elems))
@@ -586,7 +607,11 @@ class TupleArg(TypeArg):
 class TupleConcatArg(TypeArg):
     """Sequence of tuples to concatenate for a :class:`TupleParam`."""
 
-    tuples: list[TypeArg]
+    tuples: Sequence[TypeArg]
+
+    def __post_init__(self) -> None:
+        if type(self.tuples) is not tuple:
+            object.__setattr__(self, "tuples", tuple(self.tuples))
 
     def _to_serial(self) -> stys.TupleConcatArg:
         return stys.TupleConcatArg(tuples=ser_it(self.tuples))
@@ -687,7 +712,7 @@ def _render_type_param(
 
 
 def _render_type_row(
-    row: TypeRow, *, extension_version: bool, qualified_name: bool
+    row: Sequence[Type], *, extension_version: bool, qualified_name: bool
 ) -> str:
     """Render a comma-separated row of nested types."""
     return ", ".join(
@@ -704,14 +729,22 @@ def _render_type_row(
 # ----------------------------------------------
 
 
-@dataclass()
+@dataclass(frozen=True)
 class Sum(Type):
     """Algebraic sum-over-product type. Instances of this type correspond to
     tuples (products) over one of the `variant_rows` in the sum type, tagged by
     the index of the row.
     """
 
-    variant_rows: list[TypeRow]
+    variant_rows: Sequence[Sequence[Type]]
+
+    def __post_init__(self) -> None:
+        if type(self.variant_rows) is not tuple or any(
+            type(row) is not tuple for row in self.variant_rows
+        ):
+            object.__setattr__(
+                self, "variant_rows", tuple(tuple(row) for row in self.variant_rows)
+            )
 
     def _to_serial(self) -> stys.GeneralSum:
         return stys.GeneralSum(rows=[ser_it(row) for row in self.variant_rows])
@@ -789,9 +822,9 @@ class Sum(Type):
             return f"Option({comma_sep_repr(self.variant_rows[1])})"
         elif len(self.variant_rows) == 2:
             left, right = self.variant_rows
-            return f"Either(left={left}, right={right})"
+            return f"Either(left={list(left)}, right={list(right)})"
         else:
-            return f"Sum({self.variant_rows})"
+            return f"Sum({[list(row) for row in self.variant_rows]})"
 
     def __str__(self) -> str:
         if self == Bool:
@@ -808,7 +841,7 @@ class Sum(Type):
             left, right = self.variant_rows
             return f"Either({comma_sep_str_paren(left)}, {comma_sep_str_paren(right)})"
         else:
-            return f"Sum({self.variant_rows})"
+            return f"Sum({[list(row) for row in self.variant_rows]})"
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Sum) and self.variant_rows == other.variant_rows
@@ -824,21 +857,32 @@ class Sum(Type):
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> Type:
-        for row in self.variant_rows:
-            _resolve_typerow_exts_inplace(row, resolver, registry)
-        return self
+    ) -> Self:
+        rows = tuple(
+            tuple(ty._resolve_used_extensions(resolver, registry) for ty in row)
+            for row in self.variant_rows
+        )
+        if all(
+            new is old
+            for new_row, old_row in zip(rows, self.variant_rows, strict=True)
+            for new, old in zip(new_row, old_row, strict=True)
+        ):
+            return self
+        # Preserve the concrete sum class, whose constructor may not accept rows.
+        resolved = copy(self)
+        object.__setattr__(resolved, "variant_rows", rows)
+        return resolved
 
 
-@dataclass(eq=False, repr=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class UnitSum(Sum):
     """Simple :class:`Sum` type with `size` variants of empty rows."""
 
     size: int = field(compare=False)
 
     def __init__(self, size: int):
-        self.size = size
-        super().__init__(variant_rows=[[]] * size)
+        object.__setattr__(self, "size", size)
+        super().__init__(variant_rows=((),) * size)
 
     def _to_serial(self) -> stys.UnitSum:  # type: ignore[override]
         return stys.UnitSum(size=self.size)
@@ -850,17 +894,17 @@ class UnitSum(Sum):
         return self.__repr__()
 
 
-@dataclass(eq=False, repr=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class Tuple(Sum):
     """Product type with `tys` elements. Instances of this type correspond to
     :class:`Sum` with a single variant.
     """
 
     def __init__(self, *tys: Type):
-        self.variant_rows = [list(tys)]
+        super().__init__((tys,))
 
 
-@dataclass(eq=False, repr=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class Option(Sum):
     """Optional tuple of elements.
 
@@ -869,10 +913,10 @@ class Option(Sum):
     """
 
     def __init__(self, *tys: Type):
-        self.variant_rows = [[], list(tys)]
+        super().__init__(((), tys))
 
 
-@dataclass(eq=False, repr=False)
+@dataclass(frozen=True, eq=False, repr=False)
 class Either(Sum):
     """Two-variant tuple of elements.
 
@@ -883,7 +927,7 @@ class Either(Sum):
     """
 
     def __init__(self, left: Iterable[Type], right: Iterable[Type]):
-        self.variant_rows = [list(left), list(right)]
+        super().__init__((tuple(left), tuple(right)))
 
 
 @dataclass(frozen=True)
@@ -1000,8 +1044,14 @@ class Alias(Type):
 class FunctionType(Type):
     """A function type, defined by input and output types."""
 
-    input: TypeRow
-    output: TypeRow
+    input: Sequence[Type]
+    output: Sequence[Type]
+
+    def __post_init__(self) -> None:
+        if type(self.input) is not tuple:
+            object.__setattr__(self, "input", tuple(self.input))
+        if type(self.output) is not tuple:
+            object.__setattr__(self, "output", tuple(self.output))
 
     def type_bound(self) -> TypeBound:
         return TypeBound.Copyable
@@ -1020,10 +1070,10 @@ class FunctionType(Type):
             >>> FunctionType.empty()
             FunctionType([], [])
         """
-        return cls(input=[], output=[])
+        return cls(input=(), output=())
 
     @classmethod
-    def endo(cls, tys: TypeRow) -> FunctionType:
+    def endo(cls, tys: Sequence[Type]) -> FunctionType:
         """Function type with the same input and output types.
 
         Example:
@@ -1039,10 +1089,10 @@ class FunctionType(Type):
             >>> FunctionType([Qubit], [Bool]).flip()
             FunctionType([Bool], [Qubit])
         """
-        return FunctionType(input=list(self.output), output=list(self.input))
+        return FunctionType(input=self.output, output=self.input)
 
     def __repr__(self) -> str:
-        return f"FunctionType({self.input}, {self.output})"
+        return f"FunctionType({list(self.input)}, {list(self.output)})"
 
     def __str__(self) -> str:
         return f"{comma_sep_str(self.input)} -> {comma_sep_str(self.output)}"
@@ -1070,10 +1120,14 @@ class FunctionType(Type):
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> Type:
-        _resolve_typerow_exts_inplace(self.input, resolver, registry)
-        _resolve_typerow_exts_inplace(self.output, resolver, registry)
-        return self
+    ) -> FunctionType:
+        inputs = tuple(
+            ty._resolve_used_extensions(resolver, registry) for ty in self.input
+        )
+        outputs = tuple(
+            ty._resolve_used_extensions(resolver, registry) for ty in self.output
+        )
+        return FunctionType(inputs, outputs)
 
 
 @dataclass(frozen=True)
@@ -1082,8 +1136,15 @@ class PolyFuncType(Type):
     parameters that may appear in the :class:`FunctionType` body.
     """
 
-    params: list[TypeParam]
+    params: Sequence[TypeParam]
     body: FunctionType
+
+    def __post_init__(self) -> None:
+        if type(self.params) is not tuple:
+            object.__setattr__(self, "params", tuple(self.params))
+
+    def __repr__(self) -> str:
+        return f"PolyFuncType(params={list(self.params)}, body={self.body!r})"
 
     def type_bound(self) -> TypeBound:
         return TypeBound.Copyable
@@ -1123,7 +1184,7 @@ class PolyFuncType(Type):
             >>> PolyFuncType.empty()
             PolyFuncType(params=[], body=FunctionType([], []))
         """
-        return PolyFuncType(params=[], body=FunctionType.empty())
+        return PolyFuncType(params=(), body=FunctionType.empty())
 
     def to_model(self) -> model.Term:
         # A `PolyFuncType` should not be a `Type`.
@@ -1134,7 +1195,6 @@ class PolyFuncType(Type):
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
     ) -> Type:
         resolved_body = self.body._resolve_used_extensions(resolver, registry)
-        assert type(resolved_body) is FunctionType
         new_params = [
             param._resolve_used_extensions(resolver, registry) for param in self.params
         ]
@@ -1142,12 +1202,16 @@ class PolyFuncType(Type):
         return PolyFuncType(new_params, resolved_body)
 
 
-@dataclass
+@dataclass(frozen=True)
 class ExtType(Type):
     """Extension type, defined by a type definition and type arguments."""
 
     type_def: ext.TypeDef
-    args: list[TypeArg] = field(default_factory=list)
+    args: Sequence[TypeArg] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.args) is not tuple:
+            object.__setattr__(self, "args", tuple(self.args))
 
     def type_bound(self) -> TypeBound:
         from hugr.ext import ExplicitBound, FromParamsBound
@@ -1206,12 +1270,17 @@ class ExtType(Type):
 
     def _resolve_used_extensions(
         self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> Type:
+    ) -> Self:
         resolver.register(self.type_def.get_extension())
-        new_args = [
+        new_args = tuple(
             arg._resolve_used_extensions(resolver, registry) for arg in self.args
-        ]
-        return ExtType(self.type_def, new_args)
+        )
+        if all(new is old for new, old in zip(new_args, self.args, strict=True)):
+            return self
+        # Preserve specialized types such as Array, which derive fields from args.
+        resolved = copy(self)
+        object.__setattr__(resolved, "args", new_args)
+        return resolved
 
     def get_extension_version(self) -> Version:
         """Get the version of the extension associated with this type."""
@@ -1219,7 +1288,7 @@ class ExtType(Type):
         return self.type_def._extension.version
 
 
-@dataclass
+@dataclass(frozen=True)
 class Opaque(Type):
     """An opaque type identified by `id`, with a required type bound.
 
@@ -1228,9 +1297,13 @@ class Opaque(Type):
 
     id: str
     bound: TypeBound
-    args: list[TypeArg] = field(default_factory=list)
+    args: Sequence[TypeArg] = ()
     extension: ExtensionId = ""
     extension_version: Version | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.args) is not tuple:
+            object.__setattr__(self, "args", tuple(self.args))
 
     def _to_serial(self) -> stys.Opaque:
         return stys.Opaque(
@@ -1314,7 +1387,7 @@ class Opaque(Type):
         return new_type
 
 
-@dataclass
+@dataclass(frozen=True)
 class _QubitDef(Type):
     def type_bound(self) -> TypeBound:
         return TypeBound.Linear

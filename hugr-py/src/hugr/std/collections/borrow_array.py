@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 EXTENSION = _load_extension("collections.borrow_arr")
 
 
-@dataclass(eq=False)
+@dataclass(frozen=True, eq=False)
 class BorrowArray(tys.ExtType):
     """Fixed `size` borrow array of `ty` elements."""
 
@@ -38,8 +38,7 @@ class BorrowArray(tys.ExtType):
 
         ty_arg = tys.TypeTypeArg(ty)
 
-        self.type_def = EXTENSION.types["borrow_array"]
-        self.args = [size, ty_arg]
+        super().__init__(EXTENSION.types["borrow_array"], (size, ty_arg))
 
     @property
     def ty(self) -> tys.Type:
@@ -60,22 +59,6 @@ class BorrowArray(tys.ExtType):
 
     def type_bound(self) -> tys.TypeBound:
         return tys.TypeBound.Linear
-
-    def _resolve_used_extensions(
-        self, resolver: UsedExtensionResolver, registry: ExtensionRegistry | None = None
-    ) -> BorrowArray:
-        ext_type = super()._resolve_used_extensions(resolver, registry)
-
-        assert isinstance(
-            ext_type, tys.ExtType
-        ), "HUGR internal error, expected resolved type to be extension type."
-        assert (
-            ext_type.type_def == EXTENSION.types["borrow_array"]
-        ), "HUGR internal error, expected resolved type to be borrow array."
-
-        borrow_array = BorrowArray(tys.Unit, 0)
-        borrow_array.args = ext_type.args
-        return borrow_array
 
 
 # Note that only borrow array values with no elements borrowed should be emitted.
