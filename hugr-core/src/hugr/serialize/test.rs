@@ -745,6 +745,8 @@ fn malformed_hugr_json(func_parent: usize, extra_node: &str, edges: &str) -> Str
 #[rstest]
 // An edge into port 2 of an `Output` node that only has a value port and an order port.
 #[case::port_out_of_range(malformed_hugr_json(0, "", "[[[2,0],[3,2]]]"))]
+// The largest offset the serialized `u32` can hold, which `PortOffset::new` rejects by panicking.
+#[case::port_offset_u32_max(malformed_hugr_json(0, "", "[[[2,0],[3,4294967295]]]"))]
 // The `FuncDefn` is a child of its own `Input` node.
 #[case::hierarchy_cycle(malformed_hugr_json(2, "", "[]"))]
 // A `Tag` selecting variant 2 out of two variants.

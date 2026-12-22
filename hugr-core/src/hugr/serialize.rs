@@ -350,14 +350,8 @@ impl TryFrom<SerHugrLatest> for Hugr {
                 (src, Direction::Outgoing, src_port),
                 (dst, Direction::Incoming, dst_port),
             ] {
-                if hugr
-                    .graph
-                    .port_index(
-                        node.into_portgraph(),
-                        portgraph::PortOffset::new(dir, offset),
-                    )
-                    .is_none()
-                {
+                // Not `port_index`, as `PortOffset::new` panics on very large offsets.
+                if offset >= hugr.graph.num_ports(node.into_portgraph(), dir) {
                     return Err(HUGRSerializationError::UnknownEdgePort { node, dir, offset });
                 }
             }
