@@ -20,11 +20,11 @@ pub use custom::CustomType;
 pub use poly_func::{PolyFuncType, PolyFuncTypeBase, PolyFuncTypeRV};
 pub use signature::{FuncTypeBase, FuncValueType, Signature};
 use smol_str::SmolStr;
+use std::ops::ControlFlow::{Break, Continue};
 pub use type_param::{Term, TypeArg};
 pub(crate) use type_row::TypeRowLike;
 pub use type_row::{TypeRow, TypeRowRV};
 
-use itertools::FoldWhile::{Continue, Done};
 use itertools::{Either, Itertools as _};
 #[cfg(test)]
 use proptest_derive::Arbitrary;
@@ -158,14 +158,16 @@ impl TypeBound {
 
 /// Calculate the least upper bound for an iterator of bounds
 pub(crate) fn least_upper_bound(mut tags: impl Iterator<Item = TypeBound>) -> TypeBound {
-    tags.fold_while(TypeBound::Copyable, |acc, new| {
+    match tags.try_fold(TypeBound::Copyable, |acc, new| {
         if acc == TypeBound::Linear || new == TypeBound::Linear {
-            Done(TypeBound::Linear)
+            Break(TypeBound::Linear)
         } else {
             Continue(acc.union(new))
         }
-    })
-    .into_inner()
+    }) {
+        // ::into_value is still unstable: https://github.com/rust-lang/rust/issues/137461
+        Continue(x) | Break(x) => x,
+    }
 }
 
 #[derive(Clone, Debug, Eq, Serialize, Deserialize)]

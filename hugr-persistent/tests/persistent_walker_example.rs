@@ -219,7 +219,6 @@ fn create_commit<'a>(wire: PersistentWire, walker: &Walker<'a>) -> Option<Commit
     let (in_node, _) = wire
         .all_incoming_ports(&hugr)
         .exactly_one()
-        .ok()
         .expect("all our wires have exactly one incoming port");
 
     if hugr.get_optype(out_node) != &cz_gate().into()
