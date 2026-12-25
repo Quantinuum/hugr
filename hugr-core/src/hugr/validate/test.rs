@@ -716,6 +716,35 @@ fn cfg_connections() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn static_input_with_two_sources() {
+    // A `Call`'s static input must have exactly one incoming `Function` edge.
+    let mut h = Hugr::new_with_entrypoint(FuncDefn::new("foo", Signature::new_endo([]))).unwrap();
+    h.add_node_with_parent(h.entrypoint(), ops::Input::new(type_row![]));
+    h.add_node_with_parent(h.entrypoint(), ops::Output::new(type_row![]));
+    let func_sig = Signature::new([], [bool_t()]);
+    let decl1 = h.add_node_with_parent(h.module_root(), FuncDecl::new("func1", func_sig.clone()));
+    let decl2 = h.add_node_with_parent(h.module_root(), FuncDecl::new("func2", func_sig.clone()));
+    let call = h.add_node_with_parent(
+        h.entrypoint(),
+        ops::Call::try_new(func_sig.into(), []).unwrap(),
+    );
+    let call_port = h.get_optype(call).static_input_port().unwrap();
+    for d in [decl1, decl2] {
+        let decl_port = h.get_optype(d).static_output_port().unwrap();
+        h.connect(d, decl_port, call, call_port);
+    }
+    assert_matches!(
+        h.validate(),
+        Err(ValidationError::TooManyConnections { node, port, port_kind })
+            => {
+                assert_eq!(node, call);
+                assert_eq!(port, call_port.into());
+                assert_matches!(*port_kind, EdgeKind::Function(_));
+            }
+    );
+}
+
+#[test]
 #[cfg_attr(miri, ignore)] // Opening files is not supported in (isolated) miri
 fn cfg_entry_io_bug() -> Result<(), Box<dyn std::error::Error>> {
     // load test file where input node of entry block has types in reversed
