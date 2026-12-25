@@ -727,3 +727,52 @@ mod proptest {
         }
     }
 }
+
+/// A one-function module whose `Input` feeds its `Output`, with extra JSON spliced into the node
+/// and edge lists. Used to deserialize malformed HUGRs.
+fn malformed_hugr_json(func_parent: usize, extra_node: &str, edges: &str) -> String {
+    let sum2 = r#"{"t":"Sum","s":"Unit","size":2}"#;
+    format!(
+        r#"{{"version":"live","nodes":[
+            {{"parent":0,"op":"Module"}},
+            {{"parent":{func_parent},"op":"FuncDefn","name":"f","signature":{{"params":[],"body":{{"t":"G","input":[],"output":[{sum2}]}}}},"visibility":"Public"}},
+            {{"parent":1,"op":"Input","types":[]}},
+            {{"parent":1,"op":"Output","types":[{sum2}]}}{extra_node}],
+            "edges":{edges},"metadata":null,"encoder":null,"entrypoint":null}}"#
+    )
+}
+
+#[rstest]
+// An edge into port 2 of an `Output` node that only has a value port and an order port.
+#[case::port_out_of_range(
+    malformed_hugr_json(0, "", "[[[2,0],[3,2]]]"),
+    |e: &_| matches!(e, HUGRSerializationError::UnknownEdgePort { node, dir: Direction::Incoming, offset: 2 } if node.index() == 3)
+)]
+// The largest offset the serialized `u32` can hold, which `PortOffset::new` rejects by panicking.
+#[case::port_offset_u32_max(
+    malformed_hugr_json(0, "", "[[[2,0],[3,4294967295]]]"),
+    |e: &_| matches!(e, HUGRSerializationError::UnknownEdgePort { node, dir: Direction::Incoming, offset: 4_294_967_295 } if node.index() == 3)
+)]
+// The `FuncDefn` is a child of its own `Input` node.
+#[case::hierarchy_cycle(
+    malformed_hugr_json(2, "", "[]"),
+    |e: &_| matches!(e, HUGRSerializationError::AttachError(AttachError::Cycle { .. }))
+)]
+// A `Tag` selecting variant 2 out of two variants.
+#[case::tag_out_of_range(
+    malformed_hugr_json(
+        0,
+        r#",{"parent":1,"op":"Tag","tag":2,"variants":[[],[]]}"#,
+        "[[[4,0],[3,0]]]"
+    ),
+    |e: &_| matches!(e, HUGRSerializationError::InvalidTag { tag: 2, num_variants: 2 })
+)]
+fn deserialize_malformed_hugr_is_an_error(
+    #[case] json: String,
+    #[case] is_expected: fn(&HUGRSerializationError) -> bool,
+) {
+    // Convert explicitly, as `serde_json` would turn the error into a string.
+    let ser: SerHugrLatest = serde_json::from_str(&json).unwrap();
+    let err = Hugr::try_from(ser).unwrap_err();
+    assert!(is_expected(&err), "unexpected error: {err:?}");
+}
