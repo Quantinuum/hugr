@@ -81,9 +81,7 @@ fn collect_extension_deps(
         if let Some(signature) = op_def.signature_func().poly_func_type() {
             let mut local_missing = ExtensionSet::new();
             collect_func_type_exts(signature.body(), &mut used, &mut local_missing);
-            for ext in local_missing {
-                missing.insert(ext);
-            }
+            missing = missing.union(local_missing);
         }
     }
 

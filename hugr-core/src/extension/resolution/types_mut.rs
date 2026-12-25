@@ -183,11 +183,7 @@ impl<'a> TypeExtensionResolver<'a> {
         node: Option<Node>,
         row: &mut TypeRowRV,
     ) -> Result<(), ExtensionResolutionError> {
-        let mut term = Term::from(std::mem::take(row));
-        self.resolve_term(node, &mut term)?;
-        *row = TypeRowRV::try_from(term)
-            .expect("Resolving extensions cannot change kind from ListType(RuntimeType)");
-        Ok(())
+        self.resolve_term(node, row.term_mut())
     }
 
     /// Resolves one custom type and records its defining extension.

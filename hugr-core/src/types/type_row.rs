@@ -292,6 +292,13 @@ impl TypeRowRV {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty_list()
     }
+
+    /// Allows mutable access to the backing term.
+    ///
+    /// Callers must preserve the invariant that the term is a row of runtime types.
+    pub(crate) fn term_mut(&mut self) -> &mut Term {
+        &mut self.0
+    }
 }
 
 impl TypeRowLike for TypeRowRV {

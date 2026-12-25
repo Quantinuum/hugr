@@ -114,10 +114,11 @@ pub trait CustomLowerFunc: Send + Sync {
 /// Encode a signature as [`PolyFuncTypeRV`] but with additional validation of type
 /// arguments via a custom binary. The binary cannot be serialized so will be
 /// lost over a serialization round-trip.
+#[derive(Clone)]
 pub struct CustomValidator {
     poly_func: PolyFuncTypeRV,
     /// Custom function for validating type arguments before returning the signature.
-    pub(crate) validate: Box<dyn ValidateTypeArgs>,
+    pub(crate) validate: Arc<dyn ValidateTypeArgs>,
 }
 
 impl CustomValidator {
@@ -129,7 +130,7 @@ impl CustomValidator {
     ) -> Self {
         Self {
             poly_func: poly_func.into(),
-            validate: Box::new(validate),
+            validate: Arc::new(validate),
         }
     }
 
@@ -145,6 +146,7 @@ impl CustomValidator {
 }
 
 /// The ways in which an `OpDef` may compute the Signature of each operation node.
+#[derive(Clone)]
 pub enum SignatureFunc {
     /// An explicit polymorphic function type.
     PolyFuncType(PolyFuncTypeRV),
@@ -154,14 +156,14 @@ pub enum SignatureFunc {
     MissingValidateFunc(PolyFuncTypeRV),
     /// A custom binary which computes a polymorphic function type given values
     /// for its static type parameters.
-    CustomFunc(Box<dyn CustomSignatureFunc>),
+    CustomFunc(Arc<dyn CustomSignatureFunc>),
     /// Serialized declaration specified a custom compute binary but it was not provided.
     MissingComputeFunc,
 }
 
 impl<T: CustomSignatureFunc + 'static> From<T> for SignatureFunc {
     fn from(v: T) -> Self {
-        Self::CustomFunc(Box::new(v))
+        Self::CustomFunc(Arc::new(v))
     }
 }
 
