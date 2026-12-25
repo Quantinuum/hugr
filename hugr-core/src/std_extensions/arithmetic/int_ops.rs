@@ -21,8 +21,6 @@ use crate::{
 
 use strum::{EnumIter, EnumString, IntoStaticStr};
 
-mod const_fold;
-
 /// The extension identifier.
 pub const EXTENSION_ID: ExtensionId = ExtensionId::new_unchecked("arithmetic.int");
 /// Extension version.
@@ -221,10 +219,6 @@ impl MakeOpDef for IntOpDef {
             iu_to_s => "convert unsigned to signed by taking absolute value",
         }.into()
     }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        const_fold::set_fold(self, def);
-    }
 }
 
 /// Returns a polytype composed by a function type, and a number of integer width type parameters.
@@ -354,7 +348,6 @@ fn sum_ty_with_err(t: Type) -> Type {
 
 #[cfg(test)]
 mod test {
-    use rstest::rstest;
 
     use crate::{
         ops::dataflow::DataflowOpTrait, std_extensions::arithmetic::int_types::int_type,
@@ -425,78 +418,5 @@ mod test {
                 .to_extension_op()
                 .is_err()
         );
-    }
-
-    #[rstest]
-    #[case::iadd(IntOpDef::iadd.with_log_width(5), &[1, 2], &[3], 5)]
-    #[case::isub(IntOpDef::isub.with_log_width(5), &[5, 2], &[3], 5)]
-    #[case::imul(IntOpDef::imul.with_log_width(5), &[2, 8], &[16], 5)]
-    #[case::idiv(IntOpDef::idiv_u.with_log_width(5), &[37, 8], &[4], 5)]
-    #[case::imod(IntOpDef::imod_u.with_log_width(5), &[43, 8], &[3], 5)]
-    #[case::ipow(IntOpDef::ipow.with_log_width(5), &[2, 8], &[256], 5)]
-    #[case::ipow_exponent_above_u32_max(
-        IntOpDef::ipow.with_log_width(6),
-        &[u64::MAX, 1_u64 << 32],
-        &[1],
-        6
-    )]
-    #[case::ipow_large_odd_exponent(
-        IntOpDef::ipow.with_log_width(6),
-        &[3, (1_u64 << 40) + 1],
-        &[3_u64.wrapping_pow(1 << 20).wrapping_pow(1 << 20).wrapping_mul(3)],
-        6
-    )]
-    #[case::ishl_large_amount(IntOpDef::ishl.with_log_width(6), &[1, 70], &[0], 6)]
-    #[case::ishr_large_amount(
-        IntOpDef::ishr.with_log_width(6),
-        &[1 << 40, 70],
-        &[0],
-        6
-    )]
-    #[case::irotl_multiple_of_width(IntOpDef::irotl.with_log_width(6), &[1, 64], &[1], 6)]
-    #[case::irotr_multiple_of_width(IntOpDef::irotr.with_log_width(6), &[1, 128], &[1], 6)]
-    #[case::iu_to_s(IntOpDef::iu_to_s.with_log_width(5), &[42], &[42], 5)]
-    #[case::is_to_u(IntOpDef::is_to_u.with_log_width(5), &[42], &[42], 5)]
-    #[should_panic(expected = "too large to be converted to signed")]
-    #[case::iu_to_s_panic(IntOpDef::iu_to_s.with_log_width(5), &[u64::from(u32::MAX)], &[], 5)]
-    #[should_panic(expected = "Cannot convert negative integer")]
-    #[case::is_to_u_panic(IntOpDef::is_to_u.with_log_width(5), &[u64::from(0u32.wrapping_sub(42))], &[], 5)]
-    fn int_fold(
-        #[case] op: ConcreteIntOp,
-        #[case] inputs: &[u64],
-        #[case] outputs: &[u64],
-        #[case] log_width: u8,
-    ) {
-        use crate::ops::Value;
-        use crate::std_extensions::arithmetic::int_types::ConstInt;
-
-        let consts: Vec<_> = inputs
-            .iter()
-            .enumerate()
-            .map(|(i, &x)| {
-                (
-                    i.into(),
-                    Value::extension(ConstInt::new_u(log_width, x).unwrap()),
-                )
-            })
-            .collect();
-
-        let res = op
-            .to_extension_op()
-            .unwrap()
-            .constant_fold(&consts)
-            .unwrap();
-
-        for (i, &expected) in outputs.iter().enumerate() {
-            let res_val: u64 = res
-                .get(i)
-                .unwrap()
-                .1
-                .get_custom_value::<ConstInt>()
-                .expect("This function assumes all incoming constants are floats.")
-                .value_u();
-
-            assert_eq!(res_val, expected);
-        }
     }
 }

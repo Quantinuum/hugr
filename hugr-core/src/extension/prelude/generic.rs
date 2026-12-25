@@ -1,13 +1,13 @@
 use std::str::FromStr;
 use std::sync::{Arc, Weak};
 
+use crate::extension::ExtensionId;
 use crate::extension::OpDef;
 use crate::extension::SignatureFunc;
 use crate::extension::prelude::usize_custom_t;
 use crate::extension::simple_op::{
     HasConcrete, HasDef, MakeExtensionOp, MakeOpDef, MakeRegisteredOp, OpLoadError,
 };
-use crate::extension::{ConstFold, ExtensionId};
 use crate::ops::ExtensionOp;
 use crate::ops::OpName;
 use crate::type_row;
@@ -23,7 +23,7 @@ use crate::Extension;
 use crate::types::type_param::TypeArg;
 
 use super::PRELUDE;
-use super::{ConstUsize, PRELUDE_ID};
+use super::PRELUDE_ID;
 use crate::types::type_param::TypeParam;
 
 /// Name of the operation for loading generic `BoundedNat` parameters.
@@ -38,25 +38,6 @@ impl FromStr for LoadNatDef {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if s == Self.op_id() { Ok(Self) } else { Err(()) }
-    }
-}
-
-impl ConstFold for LoadNatDef {
-    fn fold(
-        &self,
-        type_args: &[TypeArg],
-        _consts: &[(crate::IncomingPort, crate::ops::Value)],
-    ) -> crate::extension::ConstFoldResult {
-        let [arg] = type_args else {
-            return None;
-        };
-        let nat = arg.as_nat();
-        if let Some(n) = nat {
-            let n_const = ConstUsize::new(n);
-            Some(vec![(0.into(), n_const.into())])
-        } else {
-            None
-        }
     }
 }
 
@@ -88,10 +69,6 @@ impl MakeOpDef for LoadNatDef {
 
     fn description(&self) -> String {
         "Loads a generic bounded nat parameter into a usize runtime value.".into()
-    }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        def.set_constant_folder(*self);
     }
 }
 
@@ -161,10 +138,10 @@ impl HasConcrete for LoadNatDef {
 #[cfg(test)]
 mod tests {
     use crate::{
-        HugrView, OutgoingPort,
+        HugrView,
         builder::{DFGBuilder, Dataflow, DataflowHugr, inout_sig},
-        extension::prelude::{ConstUsize, usize_t},
-        ops::{OpType, constant},
+        extension::prelude::usize_t,
+        ops::OpType,
         type_row,
         types::Term,
     };
@@ -190,23 +167,6 @@ mod tests {
             if !node_optype.is_input() && !node_optype.is_output() {
                 assert_eq!(node_optype, &exp_optype);
             }
-        }
-    }
-
-    #[test]
-    fn test_load_nat_fold() {
-        let arg = Term::from(5u64);
-        let op = LoadNat::new(arg);
-
-        let optype: OpType = op.into();
-
-        if let OpType::ExtensionOp(ext_op) = optype {
-            let result = ext_op.constant_fold(&[]);
-            let exp_port: OutgoingPort = 0.into();
-            let exp_val: constant::Value = ConstUsize::new(5).into();
-            assert_eq!(result, Some(vec![(exp_port, exp_val)]));
-        } else {
-            panic!()
         }
     }
 }
