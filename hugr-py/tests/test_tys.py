@@ -10,7 +10,7 @@ from hugr.std.collections.list import List, ListVal
 from hugr.std.collections.static_array import StaticArray, StaticArrayVal
 from hugr.std.float import FLOAT_T
 from hugr.std.int import INT_T, _int_tv
-from hugr.std.prelude import PRELUDE_EXTENSION
+from hugr.std.prelude import PRELUDE_EXTENSION, USize
 from hugr.tys import (
     Alias,
     Bool,
@@ -44,7 +44,6 @@ from hugr.tys import (
     TypeTypeArg,
     TypeTypeParam,
     UnitSum,
-    USize,
     Variable,
     VariableArg,
 )
