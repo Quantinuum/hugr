@@ -632,6 +632,13 @@ impl Extension {
             Entry::Vacant(ve) => Ok(Arc::get_mut(ve.insert(Arc::new(op))).unwrap()),
         }
     }
+
+    /// Remove an operation definition from the Extension.
+    pub fn remove_op(&mut self,
+     name: OpName) -> Option<Arc<OpDef>> {
+        self.clear_json_cache();
+        self.operations.remove(&name)
+     }
 }
 
 #[cfg(test)]
