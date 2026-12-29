@@ -5,13 +5,10 @@ use std::sync::{Arc, LazyLock, Weak};
 
 use itertools::Itertools;
 
-use crate::extension::const_fold::fold_out_row;
 use crate::extension::simple_op::{
     MakeExtensionOp, MakeOpDef, MakeRegisteredOp, OpLoadError, try_from_name,
 };
-use crate::extension::{
-    ConstFold, ExtensionId, OpDef, SignatureError, SignatureFunc, TypeDefBound,
-};
+use crate::extension::{ExtensionId, OpDef, SignatureError, SignatureFunc, TypeDefBound};
 use crate::ops::OpName;
 use crate::ops::constant::{CustomCheckFailure, CustomConst, ValueName};
 use crate::ops::{NamedOp, Value};
@@ -20,7 +17,6 @@ use crate::types::{
     CustomType, FuncValueType, PolyFuncType, PolyFuncTypeRV, Signature, SumType, Term, Type,
     TypeBound, TypeName, TypeRow, TypeRowRV,
 };
-use crate::utils::sorted_consts;
 use crate::{Extension, type_row};
 
 use strum::{EnumIter, EnumString, IntoStaticStr};
@@ -608,27 +604,6 @@ pub enum TupleOpDef {
     UnpackTuple,
 }
 
-impl ConstFold for TupleOpDef {
-    fn fold(
-        &self,
-        _type_args: &[TypeArg],
-        consts: &[(crate::IncomingPort, Value)],
-    ) -> crate::extension::ConstFoldResult {
-        match self {
-            TupleOpDef::MakeTuple => {
-                fold_out_row([Value::tuple(sorted_consts(consts).into_iter().cloned())])
-            }
-            TupleOpDef::UnpackTuple => {
-                let c = &consts.first()?.1;
-                let Some(vs) = c.as_tuple() else {
-                    panic!("This op always takes a Tuple input.");
-                };
-                fold_out_row(vs.iter().cloned())
-            }
-        }
-    }
-}
-
 impl MakeOpDef for TupleOpDef {
     fn opdef_id(&self) -> OpName {
         <&'static str>::from(self).into()
@@ -668,10 +643,6 @@ impl MakeOpDef for TupleOpDef {
 
     fn extension_ref(&self) -> Weak<Extension> {
         Arc::downgrade(&PRELUDE)
-    }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        def.set_constant_folder(*self);
     }
 }
 /// An operation that packs all its inputs into a tuple.
@@ -813,20 +784,6 @@ impl MakeOpDef for NoopDef {
 
     fn extension_ref(&self) -> Weak<Extension> {
         Arc::downgrade(&PRELUDE)
-    }
-
-    fn post_opdef(&self, def: &mut OpDef) {
-        def.set_constant_folder(*self);
-    }
-}
-
-impl ConstFold for NoopDef {
-    fn fold(
-        &self,
-        _type_args: &[TypeArg],
-        consts: &[(crate::IncomingPort, Value)],
-    ) -> crate::extension::ConstFoldResult {
-        fold_out_row([consts.first()?.1.clone()])
     }
 }
 

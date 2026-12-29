@@ -216,8 +216,9 @@ impl SignatureFunc {
         }
     }
 
-    /// Return the underlying poly function type when available.
-    pub(crate) fn poly_func_type(&self) -> Option<&PolyFuncTypeRV> {
+    /// Return the underlying polymorphic function type when one exists
+    /// (i.e. the signature is not computed by custom binary code).
+    pub fn poly_func_type(&self) -> Option<&PolyFuncTypeRV> {
         match self {
             SignatureFunc::PolyFuncType(ts) | SignatureFunc::MissingValidateFunc(ts) => Some(ts),
             SignatureFunc::CustomValidator(custom) => Some(custom.poly_func()),
@@ -632,6 +633,13 @@ impl Extension {
             Entry::Vacant(ve) => Ok(Arc::get_mut(ve.insert(Arc::new(op))).unwrap()),
         }
     }
+
+    /// Remove an operation definition from the Extension.
+    pub fn remove_op(&mut self,
+     name: OpName) -> Option<Arc<OpDef>> {
+        self.clear_json_cache();
+        self.operations.remove(&name)
+     }
 }
 
 #[cfg(test)]
